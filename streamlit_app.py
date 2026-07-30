@@ -1,8 +1,27 @@
-import streamlit as st
-import requests
 import datetime
+import json
+import os
 
-BASE_URL = "http://localhost:8000"
+import requests
+import streamlit as st
+
+from components.budget_chart import render_budget_chart
+from components.details_sections import (
+    render_activities,
+    render_attractions,
+    render_currency,
+    render_hotels,
+    render_restaurants,
+    render_transportation,
+    render_travel_tips,
+    render_trip_summary_points,
+)
+from components.quick_stats import render_quick_stats
+from components.summary_cards import render_summary_cards
+from components.timeline import render_timeline
+from components.weather_card import render_weather_card
+
+BASE_URL = os.environ.get("BACKEND_BASE_URL", "http://localhost:8000")
 
 # -------------------- PAGE CONFIG --------------------
 
@@ -93,7 +112,7 @@ with st.sidebar:
 
 ✅ Transportation
 
-✅ Markdown Export
+✅ JSON Export
 """)
 
     st.markdown("---")
@@ -154,7 +173,8 @@ with st.container(border=True):
     )
 
     generate = st.button("✨ Generate Travel Plan")
-    # -------------------- GENERATE TRIP --------------------
+
+# -------------------- GENERATE TRIP --------------------
 
 if generate:
 
@@ -177,77 +197,55 @@ if generate:
             response = requests.post(
                 f"{BASE_URL}/query",
                 json=payload,
-                timeout=300
+                timeout=300,
             )
 
             progress.progress(100)
 
-        if response.status_code == 200:
+        response_json = response.json()
 
-            answer = response.json().get(
-                "answer",
-                "No itinerary generated."
-            )
+        if response.status_code != 200 or not response_json.get("success"):
 
-            st.success("✅ Your travel itinerary has been generated!")
-
-            st.divider()
-
-            st.subheader("📄 AI Generated Travel Plan")
-
-            with st.container(border=True):
-
-                st.markdown(
-f"""
-## 🌍 Travel Itinerary
-
-📅 **Generated:** {datetime.datetime.now().strftime("%d %B %Y • %I:%M %p")}
-
----
-
-{answer}
-
----
-
-### ⚠️ Disclaimer
-
-This itinerary was generated using AI.
-
-Please verify hotel prices, weather forecasts,
-transport availability, opening hours and ticket
-prices before travelling.
-"""
-                )
-
-            st.divider()
-
-            col1, col2 = st.columns(2)
-
-            with col1:
-
-                st.download_button(
-                    label="📄 Download Markdown",
-                    data=answer,
-                    file_name="travel_itinerary.md",
-                    mime="text/markdown",
-                    use_container_width=True,
-                )
-
-            with col2:
-
-                st.download_button(
-                    label="📋 Copy Itinerary",
-                    data=answer,
-                    file_name="travel_plan.txt",
-                    mime="text/plain",
-                    use_container_width=True,
-                )
-
-        else:
+            error = response_json.get("error", {})
 
             st.error(
-                f"Backend Error ({response.status_code})\n\n{response.text}"
+                f"❌ Backend Error ({response.status_code}): "
+                f"**{error.get('type', 'UnknownError')}** — "
+                f"{error.get('message', response.text)}"
             )
+            st.stop()
+
+        data = response_json["data"]
+
+        st.success("✅ Your travel itinerary has been generated!")
+
+        render_summary_cards(data["trip_summary"])
+        render_quick_stats(data)
+        render_weather_card(data["weather"])
+        render_budget_chart(data["budget"])
+        render_timeline(data["itinerary"])
+        render_hotels(data["hotels"])
+        render_restaurants(data["restaurants"])
+        render_attractions(data["attractions"])
+        render_activities(data["activities"])
+        render_transportation(data["transportation"])
+        render_currency(data.get("currency"))
+        render_travel_tips(data["travel_tips"])
+        render_trip_summary_points(data["trip_summary_points"])
+
+        st.markdown(
+            f"📅 **Generated:** {datetime.datetime.now().strftime('%d %B %Y • %I:%M %p')}"
+        )
+
+        st.divider()
+
+        st.download_button(
+            label="📄 Download Itinerary (JSON)",
+            data=json.dumps(data, indent=2),
+            file_name="travel_itinerary.json",
+            mime="application/json",
+            use_container_width=True,
+        )
 
     except requests.exceptions.ConnectionError:
 

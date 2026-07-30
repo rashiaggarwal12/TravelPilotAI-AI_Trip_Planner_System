@@ -13,4 +13,7 @@ env/
 .env
 my_graph.png
 
-#
+# Test / logging artifacts
+.pytest_cache/
+logs/
+

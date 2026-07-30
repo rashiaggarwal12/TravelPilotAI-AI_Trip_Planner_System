@@ -1,15 +1,32 @@
 from langchain_tavily import TavilySearch
 
+from exception.exceptionhandling import PlaceSearchServiceError
+from logger.logging import get_logger
+from utils.api_retry import retry_api_call
+
+logger = get_logger(__name__)
+
 
 class TavilyPlaceSearchTool:
     def __init__(self):
         self.tavily_tool = TavilySearch(
             topic="general",
-            include_answer="advanced"
+            include_answer="advanced",
         )
 
+    @retry_api_call(attempts=2)
+    def _invoke(self, query: str):
+        return self.tavily_tool.invoke({"query": query})
+
     def _search(self, query: str):
-        result = self.tavily_tool.invoke({"query": query})
+        try:
+            result = self._invoke(query)
+        except Exception as e:
+            logger.warning("Tavily search failed for query '%s': %s", query, e)
+            raise PlaceSearchServiceError(
+                "Place search is temporarily unavailable.",
+                details={"query": query},
+            ) from e
 
         if isinstance(result, dict):
             return result.get("answer", str(result))
