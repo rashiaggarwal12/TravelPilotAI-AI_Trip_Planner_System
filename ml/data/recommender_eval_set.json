@@ -1,0 +1,46 @@
+{
+  "_comment": "Manually labeled precision@k test set. `relevant_destinations` are hand-curated ground truth for each interest profile, based on the same domain knowledge used to build destination_catalog.py — not an external benchmark. Small and honestly subjective, per trip_planner.md Phase 1.",
+  "k": 5,
+  "profiles": [
+    {
+      "profile_name": "Beach & Relaxation Lover",
+      "interests": ["beach", "relaxation"],
+      "relevant_destinations": ["Bali, Indonesia", "Santorini, Greece", "Goa, India", "Rio de Janeiro, Brazil"]
+    },
+    {
+      "profile_name": "Adventure Seeker",
+      "interests": ["adventure", "nature_wildlife"],
+      "relevant_destinations": ["Queenstown, New Zealand", "Reykjavik, Iceland", "Cusco, Peru", "Cape Town, South Africa"]
+    },
+    {
+      "profile_name": "History & Culture Buff",
+      "interests": ["culture_history"],
+      "relevant_destinations": ["Rome, Italy", "Cairo, Egypt", "Kyoto, Japan", "Istanbul, Turkey", "Marrakech, Morocco"]
+    },
+    {
+      "profile_name": "Foodie Traveler",
+      "interests": ["food"],
+      "relevant_destinations": ["Bangkok, Thailand", "Hanoi, Vietnam", "Rome, Italy", "Paris, France", "Seoul, South Korea"]
+    },
+    {
+      "profile_name": "Nightlife Enthusiast",
+      "interests": ["nightlife"],
+      "relevant_destinations": ["Bangkok, Thailand", "New York City, USA", "Barcelona, Spain", "Rio de Janeiro, Brazil", "Amsterdam, Netherlands"]
+    },
+    {
+      "profile_name": "Budget Backpacker",
+      "interests": ["budget_friendly", "adventure"],
+      "relevant_destinations": ["Hanoi, Vietnam", "Goa, India", "Kuala Lumpur, Malaysia", "Cusco, Peru", "Marrakech, Morocco"]
+    },
+    {
+      "profile_name": "Luxury Shopper",
+      "interests": ["shopping", "relaxation"],
+      "relevant_destinations": ["Dubai, UAE", "Paris, France", "Singapore", "New York City, USA"]
+    },
+    {
+      "profile_name": "Family Vacation Planner",
+      "interests": ["family_friendly", "relaxation"],
+      "relevant_destinations": ["Singapore", "Dubai, UAE", "Sydney, Australia", "Bali, Indonesia"]
+    }
+  ]
+}

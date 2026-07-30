@@ -1,0 +1,55 @@
+{
+  "mae_usd": 784.18,
+  "rmse_usd": 1420.38,
+  "n_train": 4800,
+  "n_test": 1200,
+  "target_mean_usd": 2439.81,
+  "features": [
+    "destination",
+    "season",
+    "travel_style",
+    "duration_days",
+    "party_size"
+  ],
+  "known_destinations": [
+    "Amsterdam, Netherlands",
+    "Bali, Indonesia",
+    "Bangkok, Thailand",
+    "Barcelona, Spain",
+    "Cairo, Egypt",
+    "Cape Town, South Africa",
+    "Cusco, Peru",
+    "Dubai, UAE",
+    "Goa, India",
+    "Hanoi, Vietnam",
+    "Istanbul, Turkey",
+    "Kuala Lumpur, Malaysia",
+    "Kyoto, Japan",
+    "Lisbon, Portugal",
+    "London, United Kingdom",
+    "Marrakech, Morocco",
+    "New York City, USA",
+    "Paris, France",
+    "Prague, Czech Republic",
+    "Queenstown, New Zealand",
+    "Reykjavik, Iceland",
+    "Rio de Janeiro, Brazil",
+    "Rome, Italy",
+    "Santorini, Greece",
+    "Seoul, South Korea",
+    "Singapore",
+    "Sydney, Australia",
+    "Vienna, Austria",
+    "Zurich, Switzerland"
+  ],
+  "known_seasons": [
+    "Off-Season",
+    "Peak",
+    "Shoulder"
+  ],
+  "known_travel_styles": [
+    "Budget",
+    "Luxury",
+    "Mid-range"
+  ]
+}

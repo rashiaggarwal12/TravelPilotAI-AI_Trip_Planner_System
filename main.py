@@ -9,6 +9,7 @@ from agent.agentic_workflow import GraphBuilder
 from exception.exceptionhandling import AgentExecutionError, register_exception_handlers
 from logger.logging import get_logger
 from models.travel_response import TravelResponse
+from routers.ml_routes import router as ml_router
 
 load_dotenv()
 
@@ -37,6 +38,8 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+app.include_router(ml_router)
 
 # ---------------------------------------------------------
 # Graph Initialization

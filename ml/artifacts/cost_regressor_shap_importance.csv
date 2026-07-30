@@ -1,0 +1,38 @@
+feature,mean_abs_shap
+categorical__travel_style_Luxury,1083.455379493625
+remainder__party_size,909.3818366746121
+remainder__duration_days,883.8023439482465
+categorical__travel_style_Budget,250.14235739721258
+categorical__season_Peak,228.9603261147613
+categorical__season_Off-Season,170.35199151428293
+"categorical__destination_Zurich, Switzerland",126.36956625655519
+"categorical__destination_Dubai, UAE",120.7436240990499
+"categorical__destination_Reykjavik, Iceland",106.02673424008091
+"categorical__destination_New York City, USA",86.93734775294486
+"categorical__destination_Queenstown, New Zealand",84.99004509723554
+"categorical__destination_Cusco, Peru",74.58140630934763
+"categorical__destination_Sydney, Australia",69.50813368194224
+"categorical__destination_London, United Kingdom",66.65656352270132
+"categorical__destination_Paris, France",64.38738512196946
+"categorical__destination_Hanoi, Vietnam",63.69899423843365
+"categorical__destination_Kuala Lumpur, Malaysia",55.553522694039
+categorical__travel_style_Mid-range,54.83424792929021
+"categorical__destination_Cairo, Egypt",50.70034984032987
+"categorical__destination_Santorini, Greece",49.146486764763694
+"categorical__destination_Marrakech, Morocco",40.38184060739632
+"categorical__destination_Goa, India",39.186301342832664
+"categorical__destination_Bangkok, Thailand",36.93663321498528
+"categorical__destination_Cape Town, South Africa",36.03127263563346
+"categorical__destination_Rio de Janeiro, Brazil",34.516994388196395
+"categorical__destination_Bali, Indonesia",34.21582707403059
+"categorical__destination_Istanbul, Turkey",23.426384766844308
+categorical__destination_Singapore,15.053467135617964
+"categorical__destination_Amsterdam, Netherlands",11.137492032842733
+"categorical__destination_Prague, Czech Republic",10.372991544519307
+"categorical__destination_Lisbon, Portugal",3.096751120343748
+"categorical__destination_Barcelona, Spain",0.0
+"categorical__destination_Kyoto, Japan",0.0
+"categorical__destination_Vienna, Austria",0.0
+"categorical__destination_Seoul, South Korea",0.0
+"categorical__destination_Rome, Italy",0.0
+categorical__season_Shoulder,0.0

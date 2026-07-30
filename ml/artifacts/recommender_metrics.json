@@ -1,0 +1,147 @@
+{
+  "k": 5,
+  "mean_precision_at_k": 0.625,
+  "n_profiles": 8,
+  "per_profile": [
+    {
+      "profile_name": "Beach & Relaxation Lover",
+      "precision_at_k": 0.8,
+      "recommended": [
+        "Santorini, Greece",
+        "Goa, India",
+        "Bali, Indonesia",
+        "Rio de Janeiro, Brazil",
+        "Sydney, Australia"
+      ],
+      "relevant": [
+        "Bali, Indonesia",
+        "Santorini, Greece",
+        "Goa, India",
+        "Rio de Janeiro, Brazil"
+      ]
+    },
+    {
+      "profile_name": "Adventure Seeker",
+      "precision_at_k": 0.8,
+      "recommended": [
+        "Queenstown, New Zealand",
+        "Reykjavik, Iceland",
+        "Cusco, Peru",
+        "Cape Town, South Africa",
+        "Zurich, Switzerland"
+      ],
+      "relevant": [
+        "Queenstown, New Zealand",
+        "Reykjavik, Iceland",
+        "Cusco, Peru",
+        "Cape Town, South Africa"
+      ]
+    },
+    {
+      "profile_name": "History & Culture Buff",
+      "precision_at_k": 0.6,
+      "recommended": [
+        "Cairo, Egypt",
+        "Rome, Italy",
+        "Vienna, Austria",
+        "Kyoto, Japan",
+        "London, United Kingdom"
+      ],
+      "relevant": [
+        "Rome, Italy",
+        "Cairo, Egypt",
+        "Kyoto, Japan",
+        "Istanbul, Turkey",
+        "Marrakech, Morocco"
+      ]
+    },
+    {
+      "profile_name": "Foodie Traveler",
+      "precision_at_k": 0.6,
+      "recommended": [
+        "Paris, France",
+        "Rome, Italy",
+        "Hanoi, Vietnam",
+        "New York City, USA",
+        "Singapore"
+      ],
+      "relevant": [
+        "Bangkok, Thailand",
+        "Hanoi, Vietnam",
+        "Rome, Italy",
+        "Paris, France",
+        "Seoul, South Korea"
+      ]
+    },
+    {
+      "profile_name": "Nightlife Enthusiast",
+      "precision_at_k": 0.8,
+      "recommended": [
+        "Amsterdam, Netherlands",
+        "New York City, USA",
+        "Rio de Janeiro, Brazil",
+        "Bangkok, Thailand",
+        "Seoul, South Korea"
+      ],
+      "relevant": [
+        "Bangkok, Thailand",
+        "New York City, USA",
+        "Barcelona, Spain",
+        "Rio de Janeiro, Brazil",
+        "Amsterdam, Netherlands"
+      ]
+    },
+    {
+      "profile_name": "Budget Backpacker",
+      "precision_at_k": 0.6,
+      "recommended": [
+        "Cusco, Peru",
+        "Cape Town, South Africa",
+        "Cairo, Egypt",
+        "Hanoi, Vietnam",
+        "Goa, India"
+      ],
+      "relevant": [
+        "Hanoi, Vietnam",
+        "Goa, India",
+        "Kuala Lumpur, Malaysia",
+        "Cusco, Peru",
+        "Marrakech, Morocco"
+      ]
+    },
+    {
+      "profile_name": "Luxury Shopper",
+      "precision_at_k": 0.4,
+      "recommended": [
+        "Dubai, UAE",
+        "Santorini, Greece",
+        "Singapore",
+        "Marrakech, Morocco",
+        "Zurich, Switzerland"
+      ],
+      "relevant": [
+        "Dubai, UAE",
+        "Paris, France",
+        "Singapore",
+        "New York City, USA"
+      ]
+    },
+    {
+      "profile_name": "Family Vacation Planner",
+      "precision_at_k": 0.4,
+      "recommended": [
+        "Santorini, Greece",
+        "Dubai, UAE",
+        "Zurich, Switzerland",
+        "Vienna, Austria",
+        "Bali, Indonesia"
+      ],
+      "relevant": [
+        "Singapore",
+        "Dubai, UAE",
+        "Sydney, Australia",
+        "Bali, Indonesia"
+      ]
+    }
+  ]
+}

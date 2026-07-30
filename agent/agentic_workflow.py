@@ -8,6 +8,7 @@ from exception.exceptionhandling import StructuredOutputError
 from logger.logging import get_logger
 from models.travel_response import TravelResponse
 from prompt_library.prompt import SYSTEM_PROMPT
+from tools.cost_prediction_tool import CostPredictionTool
 from tools.currency_conversion_tool import CurrencyConverterTool
 from tools.expense_calculator_tool import CalculatorTool
 from tools.place_search_tool import PlaceSearchTool
@@ -50,6 +51,7 @@ class GraphBuilder:
         self.place_tools = PlaceSearchTool()
         self.calculator_tools = CalculatorTool()
         self.currency_tools = CurrencyConverterTool()
+        self.cost_prediction_tools = CostPredictionTool()
 
         self.tools = [
 
@@ -60,6 +62,8 @@ class GraphBuilder:
             *self.calculator_tools.calculator_tool_list,
 
             *self.currency_tools.currency_converter_tool_list,
+
+            *self.cost_prediction_tools.cost_prediction_tool_list,
 
         ]
 

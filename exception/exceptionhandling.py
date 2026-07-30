@@ -23,6 +23,12 @@ class ConfigurationError(TravelPlannerError):
     status_code = 500
 
 
+class ModelNotTrainedError(ConfigurationError):
+    """Raised when a trained ML artifact (joblib/pkl) is missing from disk."""
+
+    status_code = 500
+
+
 class ExternalAPIError(TravelPlannerError):
     """Raised when an external API call fails after retries are exhausted."""
 
