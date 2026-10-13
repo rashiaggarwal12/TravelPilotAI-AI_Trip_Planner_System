@@ -19,6 +19,7 @@ from components.details_sections import (
 from components.quick_stats import render_quick_stats
 from components.summary_cards import render_summary_cards
 from components.timeline import render_timeline
+from components.verification_panel import render_verification_panel
 from components.weather_card import render_weather_card
 
 BASE_URL = os.environ.get("BACKEND_BASE_URL", "http://localhost:8000")
@@ -102,7 +103,9 @@ with st.sidebar:
 
 ✅ Live Weather
 
-✅ Expense Estimation
+✅ ML Cost Prediction
+
+✅ Self-verifying Plans
 
 ✅ Currency Conversion
 
@@ -216,20 +219,22 @@ if generate:
             st.stop()
 
         data = response_json["data"]
+        currency = data.get("currency")
 
         st.success("✅ Your travel itinerary has been generated!")
 
-        render_summary_cards(data["trip_summary"])
+        render_summary_cards(data["trip_summary"], currency)
+        render_verification_panel(response_json.get("verification"))
         render_quick_stats(data)
         render_weather_card(data["weather"])
-        render_budget_chart(data["budget"])
-        render_timeline(data["itinerary"])
+        render_budget_chart(data["budget"], currency)
+        render_timeline(data["itinerary"], currency)
         render_hotels(data["hotels"])
         render_restaurants(data["restaurants"])
         render_attractions(data["attractions"])
         render_activities(data["activities"])
         render_transportation(data["transportation"])
-        render_currency(data.get("currency"))
+        render_currency(currency)
         render_travel_tips(data["travel_tips"])
         render_trip_summary_points(data["trip_summary_points"])
 
@@ -244,7 +249,7 @@ if generate:
             data=json.dumps(data, indent=2),
             file_name="travel_itinerary.json",
             mime="application/json",
-            use_container_width=True,
+            width="stretch",
         )
 
     except requests.exceptions.ConnectionError:

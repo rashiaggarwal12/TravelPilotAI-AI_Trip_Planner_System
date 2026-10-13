@@ -1,6 +1,8 @@
 import pandas as pd
 import streamlit as st
 
+from components.formatting import fmt_money
+
 
 def render_hotels(hotels: list):
     st.markdown("## 🏨 Recommended Hotels")
@@ -9,11 +11,10 @@ def render_hotels(hotels: list):
         st.info("No hotel recommendations available.")
         return
 
-    df = pd.DataFrame(hotels).rename(columns={
-        "name": "Hotel",
-        "price_per_night": "Price/Night",
-        "reason": "Why Recommended",
-    })
+    df = pd.DataFrame([
+        {"Hotel": h["name"], "Price/Night": fmt_money(h.get("price_per_night_usd")), "Why Recommended": h["reason"]}
+        for h in hotels
+    ])
     st.table(df)
     st.divider()
 
@@ -25,11 +26,11 @@ def render_restaurants(restaurants: list):
         st.info("No restaurant recommendations available.")
         return
 
-    df = pd.DataFrame(restaurants).rename(columns={
-        "name": "Restaurant",
-        "cuisine": "Cuisine",
-        "approx_cost": "Approx Cost",
-    })
+    df = pd.DataFrame([
+        {"Restaurant": r["name"], "Cuisine": r["cuisine"],
+         "Approx Cost/Person": fmt_money(r.get("approx_cost_per_person_usd"))}
+        for r in restaurants
+    ])
     st.table(df)
     st.divider()
 
@@ -44,7 +45,8 @@ def render_attractions(attractions: list):
     for attraction in attractions:
         with st.expander(attraction.get("name", "Attraction")):
             st.markdown(f"**Description:** {attraction.get('description', 'N/A')}")
-            st.markdown(f"**Entry Fee:** {attraction.get('entry_fee', 'Not Available')}")
+            fee = attraction.get("entry_fee_usd")
+            st.markdown(f"**Entry Fee:** {'Free' if fee == 0 else fmt_money(fee)}")
             st.markdown(f"**Recommended Time:** {attraction.get('recommended_time', 'N/A')}")
 
     st.divider()
@@ -57,12 +59,11 @@ def render_activities(activities: list):
         st.info("No activities found.")
         return
 
-    df = pd.DataFrame(activities).rename(columns={
-        "name": "Activity",
-        "duration": "Duration",
-        "cost": "Cost",
-        "difficulty": "Difficulty",
-    })
+    df = pd.DataFrame([
+        {"Activity": a["name"], "Duration": f"{a.get('duration_hours', 0):g} h",
+         "Cost": fmt_money(a.get("cost_usd")), "Difficulty": a.get("difficulty", "N/A")}
+        for a in activities
+    ])
     st.table(df)
     st.divider()
 
@@ -86,8 +87,9 @@ def render_currency(currency: dict | None):
         st.info("No currency information available for this trip.")
         return
 
-    st.markdown(f"- **Currency:** {currency.get('currency_name', 'N/A')}")
-    st.markdown(f"- **Exchange Rate:** {currency.get('exchange_rate', 'N/A')}")
+    st.markdown(f"- **Currency:** {currency.get('currency_name', 'N/A')} ({currency.get('currency_code', '')})")
+    rate = currency.get("usd_to_local_rate")
+    st.markdown(f"- **Exchange Rate:** {f'1 USD = {rate:g} ' + currency.get('currency_code', '') if rate else 'N/A'}")
     st.markdown(f"- **Example Conversion:** {currency.get('conversion_example', 'N/A')}")
 
     st.divider()

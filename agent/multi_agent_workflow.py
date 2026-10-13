@@ -1,12 +1,14 @@
 from typing import Optional
 
 from langchain_core.messages import AIMessage
-from langgraph.graph import END, START, MessagesState, StateGraph
+from langgraph.graph import START, StateGraph
 from langgraph.prebuilt import ToolNode, tools_condition
 
-from exception.exceptionhandling import AgentExecutionError, StructuredOutputError
+from exception.exceptionhandling import AgentExecutionError, ConfigurationError, StructuredOutputError
+from agent.verification_loop import VerificationLoop, VerifiedPlanState, reset_verification_state
 from logger.logging import get_logger
 from models.travel_response import TravelResponse
+from prompt_library.formatter_prompts import FORMATTER_INSTRUCTIONS
 from prompt_library.multi_agent_prompts import (
     BUDGET_AGENT_PROMPT,
     COORDINATOR_PROMPT_TEMPLATE,
@@ -24,25 +26,16 @@ from utils.model_loader import ModelLoader
 logger = get_logger(__name__)
 
 
-class MultiAgentState(MessagesState):
-    structured_response: Optional[TravelResponse]
+class MultiAgentState(VerifiedPlanState):
     budget_output: Optional[str]
     logistics_output: Optional[str]
     experience_output: Optional[str]
 
 
-FORMATTER_INSTRUCTIONS = """You are a Senior Travel Consultant finalizing a travel itinerary.
 
-Convert the travel plan below into the required structured format. Preserve
-every factual detail already gathered (weather, prices, hotels, restaurants,
-attractions, activities, transportation, budget, currency). Do not invent
-information that was not grounded in the conversation; if a field is
-genuinely missing, use a short honest placeholder such as "Not available"
-rather than fabricating a number.
-
-Travel Plan:
-{final_answer}
-"""
+# 401 unauthorized, 403 forbidden, 404 model not found: retrying or
+# degrading can't help, so these abort the run immediately.
+FATAL_PROVIDER_STATUS_CODES = {401, 403, 404}
 
 
 def _select_tools_by_name(tool_list, names):
@@ -84,6 +77,7 @@ class MultiAgentGraphBuilder:
         self.experience_llm = self.llm.bind_tools(self.experience_tools)
 
         self.structured_llm = self.llm.with_structured_output(TravelResponse)
+        self.verification_loop = VerificationLoop(self.structured_llm)
 
         self.graph = None
 
@@ -101,6 +95,14 @@ class MultiAgentGraphBuilder:
         try:
             response = _invoke()
         except Exception as e:
+            # Auth / unknown-model errors will fail every later call too;
+            # degrading here would just hide a misconfiguration (this hid a
+            # retired Groq model until the coordinator crashed).
+            if getattr(e, "status_code", None) in FATAL_PROVIDER_STATUS_CODES:
+                raise ConfigurationError(
+                    f"LLM provider rejected the request: {e}",
+                    details={"specialist": output_key},
+                ) from e
             # E.g. the model hallucinates a tool name outside its bound tool
             # list (Groq rejects this with a hard 400). Degrade gracefully
             # rather than crashing the whole multi-agent pipeline.
@@ -180,6 +182,7 @@ class MultiAgentGraphBuilder:
         return {
             "messages": [AIMessage(content=structured.model_dump_json(indent=2))],
             "structured_response": structured,
+            **reset_verification_state(),
         }
 
     # --------------------------------------------------
@@ -222,7 +225,7 @@ class MultiAgentGraphBuilder:
         builder.add_edge("experience_tools", "experience")
 
         builder.add_edge("coordinator", "formatter")
-        builder.add_edge("formatter", END)
+        self.verification_loop.add_to_graph(builder, source="formatter")
 
         self.graph = builder.compile(checkpointer=checkpointer)
 

@@ -4,4 +4,13 @@ llm:
     model_name: "o4-mini"
   groq:
     provider: "groq"
-    model_name: "llama-3.3-70b-versatile"
+    model_name: "openai/gpt-oss-120b"
+    # Reasoning models spend output tokens on hidden reasoning before the
+    # answer; a full structured itinerary needs headroom or the tool-call
+    # JSON is truncated mid-object.
+    max_tokens: 16384
+
+verification:
+  # Self-correction rounds after the first plan. Each round runs
+  # deterministic fixes first and only calls the LLM if errors remain.
+  max_repair_attempts: 2

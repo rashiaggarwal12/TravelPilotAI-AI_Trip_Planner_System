@@ -10,9 +10,11 @@ from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 from pydantic import BaseModel
 
 from agent.multi_agent_workflow import MultiAgentGraphBuilder
+from agent.verification_loop import summarize_verification
 from exception.exceptionhandling import AgentExecutionError, register_exception_handlers
 from logger.logging import get_logger
 from models.travel_response import TravelResponse
+from models.verification import VerificationSummary
 from routers.eval_routes import router as eval_router
 from routers.ml_routes import router as ml_router
 
@@ -76,6 +78,7 @@ class QueryResponse(BaseModel):
     success: bool
     thread_id: str
     data: TravelResponse
+    verification: Optional[VerificationSummary] = None
 
 
 # ---------------------------------------------------------
@@ -121,9 +124,21 @@ async def query_travel_agent(query: QueryRequest, request: Request):
             "The travel agent did not produce a structured itinerary."
         )
 
-    logger.info("Successfully generated itinerary for: %s", query.question)
+    verification = summarize_verification(result)
 
-    return QueryResponse(success=True, thread_id=thread_id, data=structured_response)
+    if verification is not None:
+        logger.info(
+            "Generated itinerary (thread_id=%s): verification passed=%s, errors %d -> %d after %d repair(s)",
+            thread_id, verification.passed, verification.initial_error_count,
+            verification.final_error_count, verification.repair_attempts,
+        )
+
+    return QueryResponse(
+        success=True,
+        thread_id=thread_id,
+        data=structured_response,
+        verification=verification,
+    )
 
 
 # ---------------------------------------------------------

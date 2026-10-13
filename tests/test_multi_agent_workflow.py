@@ -75,3 +75,24 @@ def test_coordinator_raises_clean_error_instead_of_crashing_on_llm_failure(monke
 
     with pytest.raises(AgentExecutionError):
         builder.coordinator_agent(state)
+
+
+def test_specialist_fails_fast_on_provider_config_errors(monkeypatch):
+    """Regression: a retired model (HTTP 404) was swallowed by the
+    graceful-degradation path in all three specialists, surfacing only as
+    a vague coordinator failure.
+    """
+    from exception.exceptionhandling import ConfigurationError
+
+    builder = MultiAgentGraphBuilder(model_provider="groq")
+
+    class ModelNotFound(Exception):
+        status_code = 404
+
+    def always_404(*args, **kwargs):
+        raise ModelNotFound("The model does not exist or you do not have access to it.")
+
+    monkeypatch.setattr(type(builder.budget_llm), "invoke", always_404)
+
+    with pytest.raises(ConfigurationError):
+        builder.budget_agent({"messages": ["Plan a trip to Goa"]})

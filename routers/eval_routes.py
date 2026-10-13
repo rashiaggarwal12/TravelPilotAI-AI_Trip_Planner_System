@@ -5,7 +5,7 @@ from models.eval_schemas import EvalRunResponse
 
 router = APIRouter(prefix="/eval", tags=["eval"])
 
-EVAL_TYPES = ("retrieval", "groundedness", "architecture")
+EVAL_TYPES = ("retrieval", "groundedness", "architecture", "verification")
 
 
 def _eval_response(eval_type: str) -> EvalRunResponse:
@@ -28,6 +28,11 @@ async def get_groundedness_eval():
 @router.get("/architecture", response_model=EvalRunResponse)
 async def get_architecture_eval():
     return _eval_response("architecture")
+
+
+@router.get("/verification", response_model=EvalRunResponse)
+async def get_verification_eval():
+    return _eval_response("verification")
 
 
 @router.get("")

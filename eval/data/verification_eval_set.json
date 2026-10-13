@@ -1,0 +1,25 @@
+{
+  "_comment": "Fixed test set for the self-correction eval (eval/verification_eval.py). 20 queries spanning travel style, season, party size and duration across catalog destinations, so the cost-regressor agreement check applies to every item. Each run yields both the unverified first draft (history round 0) and the final verified plan.",
+  "queries": [
+    "Plan a 3-day budget trip to Goa, India for one person in December.",
+    "Plan a 5-day mid-range trip to Paris, France for a couple in July.",
+    "Plan a 4-day luxury trip to Dubai, UAE for a family of four in January.",
+    "Plan a 7-day budget trip to Hanoi, Vietnam for two friends in March.",
+    "Plan a 2-day mid-range trip to Rome, Italy for a solo traveler in October.",
+    "Plan a 4-day mid-range trip to Kyoto, Japan for a couple in April during cherry blossom season.",
+    "Plan a 3-day budget trip to Bangkok, Thailand for three friends in June.",
+    "Plan a 6-day luxury trip to Santorini, Greece for a couple on their honeymoon in August.",
+    "Plan a 5-day mid-range trip to Lisbon, Portugal for a family of three in May.",
+    "Plan a 3-day budget trip to Prague, Czech Republic for a solo backpacker in November.",
+    "Plan a 4-day mid-range trip to Istanbul, Turkey for two people in September.",
+    "Plan a 5-day adventure trip to Queenstown, New Zealand for two friends on a mid-range budget in February.",
+    "Plan a 3-day luxury trip to New York City, USA for a couple in December.",
+    "Plan a 6-day budget trip to Bali, Indonesia for a solo traveler in July.",
+    "Plan a 4-day mid-range trip to Barcelona, Spain for four friends in June.",
+    "Plan a 3-day mid-range trip to Marrakech, Morocco for a couple in March.",
+    "Plan a 5-day luxury trip to Singapore for a family of four in December.",
+    "Plan a 4-day budget trip to Cusco, Peru for two backpackers in May.",
+    "Plan a 3-day mid-range trip to Reykjavik, Iceland for a couple in January to see the northern lights.",
+    "Plan a 5-day mid-range trip to Cape Town, South Africa for a family of three in November."
+  ]
+}

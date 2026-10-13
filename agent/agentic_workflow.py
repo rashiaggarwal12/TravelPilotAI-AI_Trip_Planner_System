@@ -1,12 +1,12 @@
-from typing import Optional
-
 from langchain_core.messages import AIMessage
-from langgraph.graph import END, START, MessagesState, StateGraph
+from langgraph.graph import START, StateGraph
 from langgraph.prebuilt import ToolNode, tools_condition
 
+from agent.verification_loop import VerificationLoop, VerifiedPlanState, reset_verification_state
 from exception.exceptionhandling import StructuredOutputError
 from logger.logging import get_logger
 from models.travel_response import TravelResponse
+from prompt_library.formatter_prompts import FORMATTER_INSTRUCTIONS
 from prompt_library.prompt import SYSTEM_PROMPT
 from tools.cost_prediction_tool import CostPredictionTool
 from tools.currency_conversion_tool import CurrencyConverterTool
@@ -19,22 +19,9 @@ from utils.model_loader import ModelLoader
 logger = get_logger(__name__)
 
 
-class TravelPlannerState(MessagesState):
-    structured_response: Optional[TravelResponse]
+class TravelPlannerState(VerifiedPlanState):
+    pass
 
-
-FORMATTER_INSTRUCTIONS = """You are a Senior Travel Consultant finalizing a travel itinerary.
-
-Convert the travel plan below into the required structured format. Preserve
-every factual detail already gathered (weather, prices, hotels, restaurants,
-attractions, activities, transportation, budget, currency). Do not invent
-information that was not grounded in the conversation; if a field is
-genuinely missing, use a short honest placeholder such as "Not available"
-rather than fabricating a number.
-
-Travel Plan:
-{final_answer}
-"""
 
 
 class GraphBuilder:
@@ -72,6 +59,8 @@ class GraphBuilder:
         )
 
         self.structured_llm = self.llm.with_structured_output(TravelResponse)
+
+        self.verification_loop = VerificationLoop(self.structured_llm)
 
         self.system_prompt = SYSTEM_PROMPT
 
@@ -145,6 +134,8 @@ class GraphBuilder:
 
             "structured_response": structured,
 
+            **reset_verification_state(),
+
         }
 
     # --------------------------------------------------
@@ -216,13 +207,7 @@ class GraphBuilder:
 
         )
 
-        builder.add_edge(
-
-            "formatter",
-
-            END
-
-        )
+        self.verification_loop.add_to_graph(builder, source="formatter")
 
         self.graph = builder.compile(checkpointer=checkpointer)
 

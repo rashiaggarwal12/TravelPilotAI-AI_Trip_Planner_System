@@ -12,6 +12,11 @@ mandatory and must come from the tool, never from your own arithmetic.
 You may use the calculator tools for reasonable per-category line items,
 and convert_currency if the traveler implies a non-USD currency.
 
+State the trip parameters you used (destination as "City, Country",
+season as Peak/Shoulder/Off-Season, travel style, duration in days, party
+size). Give every amount in USD as a plain number, and make the category
+line items add up exactly to the predicted total.
+
 Do not discuss weather, itinerary, attractions, restaurants, or hotels —
 other specialists cover those. Keep your final answer focused on budget
 numbers only.
@@ -52,6 +57,13 @@ general travel knowledge of the destination and travel style — do not
 attempt to call a tool for hotels, it does not exist. Only call tools
 that were explicitly provided to you.
 
+Write each day as a timed schedule. For every stop give: 24h start time
+(HH:MM), duration in minutes, what happens, the specific place name, and
+the approximate cost in USD for the whole party. Stops must not overlap,
+leave realistic travel time between places, include lunch and dinner, and
+keep each day under 14 hours of activity. Give hotel prices per night in
+USD.
+
 Do not discuss budget totals or weather/transportation specifics —
 other specialists cover those. Keep your final answer focused on the
 day-by-day experience only.
@@ -78,7 +90,9 @@ Currency Information, Packing Checklist, Local Travel Tips, and a Trip
 Summary.
 
 Use the Estimated Total Budget from the Budget Specialist exactly as
-given — do not recalculate it. Do not drop information any specialist
+given — do not recalculate it. Keep the Experience Specialist's timed
+schedule (start times, durations, places, USD costs) intact, and keep all
+amounts in USD. Do not drop information any specialist
 already gathered. Resolve any inconsistencies in favor of the more
 specific/grounded source. Write the final unified plan now.
 """

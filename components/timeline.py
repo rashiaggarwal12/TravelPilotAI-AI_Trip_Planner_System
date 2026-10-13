@@ -1,7 +1,21 @@
+import pandas as pd
 import streamlit as st
 
+from components.formatting import fmt_money
 
-def render_timeline(itinerary: list):
+CATEGORY_ICONS = {
+    "sightseeing": "🏛",
+    "meal": "🍽",
+    "activity": "🎯",
+    "transit": "🚖",
+    "shopping": "🛍",
+    "nightlife": "🌃",
+    "rest": "🌴",
+    "other": "📌",
+}
+
+
+def render_timeline(itinerary: list, currency: dict | None = None):
 
     st.markdown("## 🗓 Day-wise Timeline")
 
@@ -11,13 +25,29 @@ def render_timeline(itinerary: list):
 
     for index, day_plan in enumerate(itinerary, start=1):
 
-        day_num = day_plan.get("day", index)
+        title = f"📅 Day {day_plan.get('day', index)}"
+        if day_plan.get("theme"):
+            title += f" — {day_plan['theme']}"
 
-        with st.expander(f"📅 Day {day_num}", expanded=(index == 1)):
-            st.markdown(f"**🌅 Morning:** {day_plan.get('morning', 'N/A')}")
-            st.markdown(f"**🍽 Lunch:** {day_plan.get('lunch', 'N/A')}")
-            st.markdown(f"**🌇 Afternoon:** {day_plan.get('afternoon', 'N/A')}")
-            st.markdown(f"**🌃 Evening:** {day_plan.get('evening', 'N/A')}")
-            st.markdown(f"**💰 Estimated Cost:** {day_plan.get('estimated_cost', 'N/A')}")
+        with st.expander(title, expanded=(index == 1)):
+            stops = day_plan.get("stops", [])
+
+            if stops:
+                df = pd.DataFrame([
+                    {
+                        "Time": s["start_time"],
+                        "Duration": f"{s['duration_minutes']} min",
+                        "": CATEGORY_ICONS.get(s.get("category"), "📌"),
+                        "What": s["title"],
+                        "Where": s["location"],
+                        "Cost": fmt_money(s.get("cost_usd", 0)),
+                    }
+                    for s in stops
+                ])
+                st.dataframe(df, hide_index=True, width="stretch")
+            else:
+                st.info("No stops scheduled for this day.")
+
+            st.markdown(f"**💰 Estimated Cost:** {fmt_money(day_plan.get('estimated_cost_usd'), currency)}")
 
     st.divider()

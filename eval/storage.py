@@ -64,6 +64,22 @@ def init_db():
                 UNIQUE(destination, question)
             )
         """)
+        # Stores the full verification summary (per-round error counts and
+        # violations) plus the final plan, so rubric changes can be
+        # re-scored from disk without re-running the LLM.
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS verification_eval_items (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                query TEXT NOT NULL,
+                architecture TEXT NOT NULL,
+                hard_failure INTEGER,
+                verification_json TEXT,
+                response_json TEXT,
+                latency_s REAL,
+                completed_at TEXT,
+                UNIQUE(query, architecture)
+            )
+        """)
 
 
 def save_eval_run(eval_type: str, summary: dict):
@@ -206,4 +222,53 @@ def get_all_groundedness_items() -> list:
     init_db()
     with get_connection() as conn:
         rows = conn.execute("SELECT * FROM groundedness_eval_items").fetchall()
+    return [dict(r) for r in rows]
+
+
+def ensure_verification_items(queries: list, architectures=("multi",)):
+    init_db()
+    with get_connection() as conn:
+        for query in queries:
+            for arch in architectures:
+                conn.execute(
+                    "INSERT OR IGNORE INTO verification_eval_items (query, architecture) VALUES (?, ?)",
+                    (query, arch),
+                )
+
+
+def get_pending_verification_items() -> list:
+    init_db()
+    with get_connection() as conn:
+        rows = conn.execute(
+            "SELECT * FROM verification_eval_items WHERE completed_at IS NULL"
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def save_verification_item_result(query: str, architecture: str, result: dict):
+    init_db()
+    with get_connection() as conn:
+        conn.execute(
+            """
+            UPDATE verification_eval_items
+            SET hard_failure = ?, verification_json = ?, response_json = ?,
+                latency_s = ?, completed_at = ?
+            WHERE query = ? AND architecture = ?
+            """,
+            (
+                int(result["hard_failure"]),
+                result.get("verification_json"),
+                result.get("response_json"),
+                result.get("latency_s"),
+                datetime.now(timezone.utc).isoformat(),
+                query,
+                architecture,
+            ),
+        )
+
+
+def get_all_verification_items() -> list:
+    init_db()
+    with get_connection() as conn:
+        rows = conn.execute("SELECT * FROM verification_eval_items").fetchall()
     return [dict(r) for r in rows]

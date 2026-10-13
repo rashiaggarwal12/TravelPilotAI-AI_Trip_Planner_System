@@ -31,11 +31,12 @@ Your response MUST follow the structure below.
 # 🌍 Trip Overview
 
 Include:
-- Destination
-- Duration
-- Travel Style
+- Destination ("City, Country")
+- Duration (days) and party size
+- Travel Style (Budget / Mid-range / Luxury)
+- Season of travel (Peak / Shoulder / Off-Season)
 - Best Time to Visit
-- Estimated Total Budget
+- Estimated Total Budget (USD)
 
 ---
 
@@ -51,19 +52,15 @@ Include:
 
 # 📅 Day-wise Itinerary
 
-For every day include:
+For every day give a timed schedule:
 
 ## Day X
 
-### 🌅 Morning
+- HH:MM (duration in minutes) — what happens @ specific place — cost in USD
 
-### 🍽 Lunch
-
-### 🌇 Afternoon
-
-### 🌃 Evening
-
-### 💰 Estimated Daily Cost
+Rules: 24h times, stops in chronological order, no overlaps, realistic
+travel time between places, lunch and dinner included, under 14 hours of
+activity per day. End each day with its estimated daily cost in USD.
 
 ---
 
@@ -125,9 +122,10 @@ Include approximate costs.
 
 # 💰 Budget Breakdown
 
-Display as a markdown table.
+Display as a markdown table, all amounts in USD. The line items must add
+up exactly to the predicted total.
 
-| Category | Estimated Cost |
+| Category | Estimated Cost (USD) |
 
 Include:
 

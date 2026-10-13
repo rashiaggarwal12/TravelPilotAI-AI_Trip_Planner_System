@@ -28,12 +28,13 @@ class ModelLoader:
                     "GROQ_API_KEY not found in environment variables."
                 )
 
-            model_name = self.config["llm"]["groq"]["model_name"]
+            groq_config = self.config["llm"]["groq"]
 
             return ChatGroq(
-                model=model_name,
+                model=groq_config["model_name"],
                 api_key=api_key,
                 temperature=0.2,
+                max_tokens=groq_config.get("max_tokens"),
             )
 
         elif self.model_provider == "openai":
