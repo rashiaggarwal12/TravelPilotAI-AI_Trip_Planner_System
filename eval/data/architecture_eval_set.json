@@ -1,0 +1,10 @@
+{
+  "_comment": "Fixed test set for the multi-agent vs single-agent planning-error rate eval. Kept small (5 queries) to control LLM token cost on the free-tier daily limit — see eval/architecture_eval.py.",
+  "queries": [
+    "Plan a 3-day budget trip to Goa, India for one person.",
+    "Plan a 5-day mid-range trip to Paris, France for a couple.",
+    "Plan a 4-day luxury trip to Dubai, UAE for a family of four.",
+    "Plan a 7-day budget trip to Hanoi, Vietnam for two friends.",
+    "Plan a 2-day trip to Rome, Italy for a solo traveler."
+  ]
+}

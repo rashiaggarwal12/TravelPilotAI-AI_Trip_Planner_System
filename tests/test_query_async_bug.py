@@ -9,19 +9,17 @@ import time
 import httpx
 from httpx import ASGITransport
 
-import main
-
 
 async def test_query_endpoint_handles_concurrent_requests_without_serializing(
-    monkeypatch, sample_travel_response
+    monkeypatch, sample_travel_response, app_with_lifespan
 ):
-    async def fake_ainvoke(payload):
+    async def fake_ainvoke(payload, config=None):
         await asyncio.sleep(0.3)
         return {"structured_response": sample_travel_response}
 
-    monkeypatch.setattr(main.travel_agent, "ainvoke", fake_ainvoke)
+    monkeypatch.setattr(app_with_lifespan.state.travel_agent, "ainvoke", fake_ainvoke)
 
-    transport = ASGITransport(app=main.app)
+    transport = ASGITransport(app=app_with_lifespan)
 
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
         start = time.perf_counter()

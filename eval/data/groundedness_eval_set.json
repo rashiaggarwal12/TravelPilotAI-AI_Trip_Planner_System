@@ -1,0 +1,10 @@
+{
+  "_comment": "Small test set for the groundedness/hallucination-rate eval (RAG vs ungrounded baseline). See eval/groundedness_eval.py for methodology.",
+  "queries": [
+    {"destination": "Goa, India", "question": "What are the best beaches to visit in Goa?"},
+    {"destination": "Rome, Italy", "question": "What ancient historical sites should I visit in Rome?"},
+    {"destination": "Bangkok, Thailand", "question": "What is the nightlife like in Bangkok?"},
+    {"destination": "Paris, France", "question": "How do I get around Paris using public transportation?"},
+    {"destination": "Marrakech, Morocco", "question": "What should I know about shopping in the markets of Marrakech?"}
+  ]
+}

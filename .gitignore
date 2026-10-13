@@ -17,3 +17,11 @@ my_graph.png
 .pytest_cache/
 logs/
 
+# Runtime state (checkpointer DB, rebuilt from ml/rag pipelines or ephemeral)
+checkpoints.sqlite*
+test_checkpoints.sqlite*
+
+# Chroma vector index — large (~35MB) and fully regenerable from the
+# committed corpus: uv run python -m rag.ingest && uv run python -m rag.build_index
+rag/chroma_db/
+

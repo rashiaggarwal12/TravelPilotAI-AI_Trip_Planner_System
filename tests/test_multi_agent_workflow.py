@@ -1,0 +1,77 @@
+"""Phase 2 acceptance: the multi-agent refactor has three specialists with
+correctly scoped tools, and survives a specialist hallucinating a tool call
+outside its bound tool list (a real failure caught during live testing:
+Groq hard-rejects calls to tools not in the request, which used to crash
+the whole pipeline).
+"""
+
+import pytest
+
+from agent.multi_agent_workflow import MultiAgentGraphBuilder
+from exception.exceptionhandling import AgentExecutionError
+
+
+def test_specialist_tool_lists_are_correctly_scoped():
+    builder = MultiAgentGraphBuilder(model_provider="groq")
+
+    budget_names = {t.name for t in builder.budget_tools}
+    logistics_names = {t.name for t in builder.logistics_tools}
+    experience_names = {t.name for t in builder.experience_tools}
+
+    assert "predict_trip_cost" in budget_names
+    assert "convert_currency" in budget_names
+
+    assert "get_current_weather" in logistics_names
+    assert "search_transportation" in logistics_names
+
+    assert "search_attractions" in experience_names
+    assert "search_restaurants" in experience_names
+    assert "search_activities" in experience_names
+
+    # No overlap between specialists' tool sets.
+    assert not (budget_names & logistics_names)
+    assert not (budget_names & experience_names)
+    assert not (logistics_names & experience_names)
+
+
+def test_specialist_degrades_gracefully_on_repeated_tool_call_errors(monkeypatch):
+    builder = MultiAgentGraphBuilder(model_provider="groq")
+
+    def always_fails(*args, **kwargs):
+        raise RuntimeError("tool call validation failed: unknown tool 'search_hotels'")
+
+    # Patch on the class, not the instance — bind_tools() returns a pydantic
+    # RunnableBinding that rejects arbitrary instance attribute assignment.
+    monkeypatch.setattr(type(builder.experience_llm), "invoke", always_fails)
+
+    state = {"messages": ["Plan a trip to Goa"]}
+
+    # Must not raise — should degrade to a fallback message instead of
+    # crashing the graph.
+    result = builder.experience_agent(state)
+
+    assert "messages" in result
+    assert "experience_output" in result
+    assert "error" in result["experience_output"].lower() or "could not" in result["experience_output"].lower()
+
+
+def test_coordinator_raises_clean_error_instead_of_crashing_on_llm_failure(monkeypatch):
+    """Regression test: a raw groq.RateLimitError from the coordinator's
+    unprotected LLM call used to propagate as an unhandled 500 instead of
+    our structured error format.
+    """
+    builder = MultiAgentGraphBuilder(model_provider="groq")
+
+    def always_fails(*args, **kwargs):
+        raise RuntimeError("Error code: 429 - rate_limit_exceeded")
+
+    monkeypatch.setattr(type(builder.llm), "invoke", always_fails)
+
+    state = {
+        "budget_output": "Total: $500",
+        "logistics_output": "Sunny, 25C",
+        "experience_output": "Visit the beach",
+    }
+
+    with pytest.raises(AgentExecutionError):
+        builder.coordinator_agent(state)

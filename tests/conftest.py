@@ -1,5 +1,6 @@
 import pytest
 
+import main as main_module
 from models.travel_response import (
     Activity,
     Attraction,
@@ -82,3 +83,13 @@ def sample_travel_response() -> TravelResponse:
         travel_tips=["Carry sunscreen", "Book beach shacks in advance"],
         trip_summary_points=["Relaxing beach getaway", "Best visited in winter"],
     )
+
+
+@pytest.fixture
+async def app_with_lifespan():
+    """Runs main.app's lifespan (opens the SQLite checkpointer, compiles
+    the graph onto app.state.travel_agent) for tests that hit /query
+    directly via ASGITransport, which doesn't trigger lifespan on its own.
+    """
+    async with main_module.app.router.lifespan_context(main_module.app):
+        yield main_module.app

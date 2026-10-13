@@ -1,19 +1,38 @@
 import os
+import uuid
+from contextlib import asynccontextmanager
+from typing import Optional
 
 from dotenv import load_dotenv
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 from pydantic import BaseModel
 
-from agent.agentic_workflow import GraphBuilder
+from agent.multi_agent_workflow import MultiAgentGraphBuilder
 from exception.exceptionhandling import AgentExecutionError, register_exception_handlers
 from logger.logging import get_logger
 from models.travel_response import TravelResponse
+from routers.eval_routes import router as eval_router
 from routers.ml_routes import router as ml_router
 
 load_dotenv()
 
 logger = get_logger(__name__)
+
+# SqliteSaver for Phase 2 (multi-turn memory, zero infra). Swaps to a
+# Postgres-backed checkpointer in Phase 3 once Docker Compose is in place.
+CHECKPOINT_DB_PATH = "checkpoints.sqlite"
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    async with AsyncSqliteSaver.from_conn_string(CHECKPOINT_DB_PATH) as checkpointer:
+        graph_builder = MultiAgentGraphBuilder(model_provider="groq")
+        app.state.travel_agent = graph_builder(checkpointer=checkpointer)
+        logger.info("Multi-agent graph compiled with SQLite checkpointer at %s", CHECKPOINT_DB_PATH)
+        yield
+
 
 # ---------------------------------------------------------
 # FastAPI App
@@ -23,6 +42,7 @@ app = FastAPI(
     title="TravelPilot AI API",
     description="Agentic AI Travel Planning Platform",
     version="1.0.0",
+    lifespan=lifespan,
 )
 
 register_exception_handlers(app)
@@ -40,13 +60,7 @@ app.add_middleware(
 )
 
 app.include_router(ml_router)
-
-# ---------------------------------------------------------
-# Graph Initialization
-# ---------------------------------------------------------
-
-graph_builder = GraphBuilder(model_provider="groq")
-travel_agent = graph_builder()
+app.include_router(eval_router)
 
 # ---------------------------------------------------------
 # Request / Response Models
@@ -55,10 +69,12 @@ travel_agent = graph_builder()
 
 class QueryRequest(BaseModel):
     question: str
+    thread_id: Optional[str] = None
 
 
 class QueryResponse(BaseModel):
     success: bool
+    thread_id: str
     data: TravelResponse
 
 
@@ -80,9 +96,11 @@ async def root():
 # ---------------------------------------------------------
 
 @app.post("/query", response_model=QueryResponse)
-async def query_travel_agent(query: QueryRequest):
+async def query_travel_agent(query: QueryRequest, request: Request):
 
-    logger.info("Received /query request: %s", query.question)
+    thread_id = query.thread_id or str(uuid.uuid4())
+
+    logger.info("Received /query request (thread_id=%s): %s", thread_id, query.question)
 
     messages = {
         "messages": [
@@ -90,7 +108,9 @@ async def query_travel_agent(query: QueryRequest):
         ]
     }
 
-    result = await travel_agent.ainvoke(messages)
+    config = {"configurable": {"thread_id": thread_id}}
+
+    result = await request.app.state.travel_agent.ainvoke(messages, config=config)
 
     structured_response = (
         result.get("structured_response") if isinstance(result, dict) else None
@@ -103,7 +123,7 @@ async def query_travel_agent(query: QueryRequest):
 
     logger.info("Successfully generated itinerary for: %s", query.question)
 
-    return QueryResponse(success=True, data=structured_response)
+    return QueryResponse(success=True, thread_id=thread_id, data=structured_response)
 
 
 # ---------------------------------------------------------
@@ -111,9 +131,9 @@ async def query_travel_agent(query: QueryRequest):
 # ---------------------------------------------------------
 
 @app.get("/graph")
-async def graph_image():
+async def graph_image(request: Request):
 
-    png_graph = travel_agent.get_graph().draw_mermaid_png()
+    png_graph = request.app.state.travel_agent.get_graph().draw_mermaid_png()
 
     with open("my_graph.png", "wb") as f:
         f.write(png_graph)

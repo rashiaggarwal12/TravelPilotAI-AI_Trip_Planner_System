@@ -97,12 +97,12 @@ class Transportation(BaseModel):
 # -----------------------------
 
 class BudgetBreakdown(BaseModel):
-    accommodation: str
-    food: str
-    transportation: str
-    attractions: str
-    shopping: str
-    miscellaneous: str
+    accommodation: Optional[str] = "Not available"
+    food: Optional[str] = "Not available"
+    transportation: Optional[str] = "Not available"
+    attractions: Optional[str] = "Not available"
+    shopping: Optional[str] = "Not available"
+    miscellaneous: Optional[str] = "Not available"
     total: str
 
 

@@ -151,7 +151,7 @@ class GraphBuilder:
     # Build Graph
     # --------------------------------------------------
 
-    def build_graph(self):
+    def build_graph(self, checkpointer=None):
 
         builder = StateGraph(
 
@@ -224,10 +224,10 @@ class GraphBuilder:
 
         )
 
-        self.graph = builder.compile()
+        self.graph = builder.compile(checkpointer=checkpointer)
 
         return self.graph
 
-    def __call__(self):
+    def __call__(self, checkpointer=None):
 
-        return self.build_graph()
+        return self.build_graph(checkpointer=checkpointer)

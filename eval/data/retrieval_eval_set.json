@@ -1,0 +1,18 @@
+{
+  "_comment": "Relevance is judged via keyword matching, not per-chunk human labeling (infeasible at this scale) — see eval/retrieval_eval.py for methodology.",
+  "k": 5,
+  "queries": [
+    {"query": "best beaches in Goa", "destination": "Goa, India", "relevance_keywords": ["beach", "beaches", "shore", "sand"]},
+    {"query": "historic forts and churches in Goa", "destination": "Goa, India", "relevance_keywords": ["fort", "church", "heritage", "colonial"]},
+    {"query": "nightlife and clubs in Bangkok", "destination": "Bangkok, Thailand", "relevance_keywords": ["nightlife", "club", "bar", "night market"]},
+    {"query": "street food in Bangkok", "destination": "Bangkok, Thailand", "relevance_keywords": ["food", "street food", "restaurant", "eat"]},
+    {"query": "ancient ruins and museums in Rome", "destination": "Rome, Italy", "relevance_keywords": ["museum", "colosseum", "forum", "ancient", "ruins"]},
+    {"query": "public transportation in Paris", "destination": "Paris, France", "relevance_keywords": ["metro", "bus", "train", "transport"]},
+    {"query": "hiking and mountain trails in Queenstown", "destination": "Queenstown, New Zealand", "relevance_keywords": ["hike", "hiking", "trail", "trek", "mountain"]},
+    {"query": "shopping markets and souks in Marrakech", "destination": "Marrakech, Morocco", "relevance_keywords": ["souk", "market", "shopping", "bazaar"]},
+    {"query": "budget hostels in Hanoi", "destination": "Hanoi, Vietnam", "relevance_keywords": ["hostel", "budget", "cheap", "guesthouse"]},
+    {"query": "surfing and water sports in Bali", "destination": "Bali, Indonesia", "relevance_keywords": ["surf", "diving", "snorkel", "water sport"]},
+    {"query": "getting around Singapore by public transport", "destination": "Singapore", "relevance_keywords": ["mrt", "bus", "train", "transport"]},
+    {"query": "desert safari and dunes near Dubai", "destination": "Dubai, UAE", "relevance_keywords": ["desert", "dune", "safari"]}
+  ]
+}
