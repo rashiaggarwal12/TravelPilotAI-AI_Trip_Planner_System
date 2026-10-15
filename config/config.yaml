@@ -24,6 +24,8 @@ llm:
         max_tokens: 1500
         reasoning_effort: "low"
       logistics_specialist:
+        # qwen also caps OUTPUT at ~1k tokens/minute on the free tier, so it
+        # only suits roles with short answers.
         model_name: "qwen/qwen3.8-27b"
         max_tokens: 1500
         reasoning_format: "hidden"
@@ -33,12 +35,15 @@ llm:
         reasoning_effort: "low"
       synthesizer:        # specialist notes -> structured plan
         model_name: "openai/gpt-oss-120b"
-        max_tokens: 5000
+        # A 5-day plan is ~4.5k tokens of JSON plus hidden reasoning; 5000
+        # truncated it mid-object. max_tokens isn't counted in the
+        # per-request size check, only actual usage against the minute.
+        max_tokens: 8000
         reasoning_effort: "low"
-      repair:
-        model_name: "qwen/qwen3.8-27b"
-        max_tokens: 5000
-        reasoning_format: "hidden"
+      repair:             # runs after the specialists, so it reuses their bucket
+        model_name: "openai/gpt-oss-20b"
+        max_tokens: 4000
+        reasoning_effort: "low"
 
 verification:
   # Self-correction rounds after the first plan. Each round runs

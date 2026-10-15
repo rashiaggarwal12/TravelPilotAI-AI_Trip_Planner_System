@@ -16,6 +16,8 @@ from tools.place_search_tool import PlaceSearchTool
 from tools.weather_info_tool import WeatherInfoTool
 from utils.api_retry import retry_api_call
 from utils.model_loader import ModelLoader
+from utils.structured_recovery import invoke_structured
+from verification.patch import PlanPatch
 
 logger = get_logger(__name__)
 
@@ -62,7 +64,7 @@ class GraphBuilder:
         self.structured_llm = self.model_loader.load_llm("synthesizer").with_structured_output(TravelResponse)
 
         self.verification_loop = VerificationLoop(
-            self.model_loader.load_llm("repair").with_structured_output(TravelResponse)
+            self.model_loader.load_llm("repair").with_structured_output(PlanPatch)
         )
 
         self.system_prompt = SYSTEM_PROMPT
@@ -111,8 +113,10 @@ class GraphBuilder:
 
         @retry_api_call(attempts=3, min_wait=1.0, max_wait=4.0, exceptions=(Exception,))
         def _generate_structured_output():
-            return self.structured_llm.invoke(
-                FORMATTER_INSTRUCTIONS.format(final_answer=final_answer)
+            return invoke_structured(
+                self.structured_llm,
+                FORMATTER_INSTRUCTIONS.format(final_answer=final_answer),
+                TravelResponse,
             )
 
         try:

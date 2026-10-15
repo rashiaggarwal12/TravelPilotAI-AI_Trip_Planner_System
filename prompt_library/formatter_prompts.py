@@ -13,6 +13,9 @@ FORMAT_RULES = """Format rules — these are checked by code after you answer:
   between stops at different locations. Include at least one meal per day.
 - A day's estimated_cost_usd covers at least the sum of its stops' costs,
   and all days together must not exceed the total budget.
+- Keep it compact: at most 5 hotels, 5 restaurants, 5 attractions,
+  5 activities, 6 travel tips and 5 summary points; one short sentence
+  per description.
 """
 
 
@@ -55,16 +58,20 @@ not invent facts; if a text field is genuinely missing, write "Not available".
 
 
 REPAIR_PROMPT = """You are a meticulous travel-plan editor. An automated verifier
-found problems in the structured trip plan below. Return the COMPLETE
-corrected plan in the same structured format.
+found problems in part of a structured trip plan. You are shown only the
+sections involved.
 
-Fix every ERROR listed. Change only what is needed to fix them; keep all
-other content (places, descriptions, tips) as it is. Do not delete stops,
-days or recommendations unless that is the fix.
+Return a patch containing ONLY the sections you change; leave every other
+field null. For itinerary fixes, return each changed day complete (all of
+its stops), keeping its day number. trip_summary and budget are included
+for context; return them only if you change them.
+
+Fix every ERROR listed. Change only what is needed; keep places,
+descriptions and costs that are not part of an error.
 {facts}
 Errors to fix (grouped by the specialist area responsible):
 {violations}
 
-Current plan (JSON):
+Plan sections (JSON):
 {plan_json}
 """

@@ -8,11 +8,11 @@ multi-agent graphs.
 The verifier runs deterministic code checks (verification/checks.py),
 including agreement with the trained cost regressor. Repair first applies
 deterministic fixes (verification/fixes.py) and only calls the LLM for
-errors that need judgment. finalize returns the best plan seen, so a
+errors that need judgment, sending just the failing sections and merging
+back the patch it returns (verification/patch.py). finalize returns the best plan seen, so a
 repair attempt that makes things worse can never replace a better plan.
 """
 
-import json
 from typing import List, Optional
 
 from langgraph.graph import END, MessagesState
@@ -25,6 +25,8 @@ from utils.api_retry import retry_api_call
 from utils.config_loader import load_config
 from verification.checks import VerificationContext
 from verification.fixes import apply_deterministic_fixes
+from utils.structured_recovery import invoke_structured
+from verification.patch import PlanPatch, apply_patch, plan_excerpt, repair_scope
 from verification.verifier import predict_total_for_plan, verify
 
 logger = get_logger(__name__)
@@ -79,8 +81,9 @@ def _format_violations(report: VerificationReport) -> str:
 
 class VerificationLoop:
 
-    def __init__(self, structured_llm, max_repair_attempts: Optional[int] = None, travel_minutes=None):
-        self.structured_llm = structured_llm
+    def __init__(self, repair_llm, max_repair_attempts: Optional[int] = None, travel_minutes=None):
+        # A chat model already bound with .with_structured_output(PlanPatch).
+        self.repair_llm = repair_llm
         self.travel_minutes = travel_minutes
         if max_repair_attempts is None:
             cfg = load_config().get("verification", {}) or {}
@@ -156,15 +159,15 @@ class VerificationLoop:
         prompt = REPAIR_PROMPT.format(
             facts=facts,
             violations=_format_violations(report),
-            plan_json=json.dumps(fixed.model_dump(), indent=1),
+            plan_json=plan_excerpt(fixed, repair_scope(fixed, report)),
         )
 
         @retry_api_call(attempts=2, min_wait=1.0, max_wait=4.0, exceptions=(Exception,))
         def _invoke():
-            return self.structured_llm.invoke(prompt)
+            return invoke_structured(self.repair_llm, prompt, PlanPatch)
 
         try:
-            repaired = _invoke()
+            repaired = apply_patch(fixed, _invoke())
         except Exception as e:
             # Out of budget for this request: stop repairing and let
             # finalize return the best plan seen so far.

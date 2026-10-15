@@ -8,6 +8,7 @@ from conftest import make_travel_response
 from langgraph.graph import START, StateGraph
 
 import agent.verification_loop as vl
+from verification.patch import PlanPatch
 from agent.verification_loop import (
     VerificationLoop,
     VerifiedPlanState,
@@ -77,7 +78,7 @@ def test_judgment_errors_go_to_llm_with_violations_and_regressor_fact():
     broken = make_travel_response()
     broken.itinerary[0].stops[0].duration_minutes = 200  # overlap: needs rescheduling
 
-    llm = FakeStructuredLLM([make_travel_response()])
+    llm = FakeStructuredLLM([PlanPatch(days=[make_travel_response().itinerary[0]])])
     state = _run(broken, llm)
     summary = summarize_verification(state)
 
@@ -95,7 +96,7 @@ def test_mixed_errors_record_deterministic_round_then_llm_round():
     broken.trip_summary.total_budget_usd = 900
     broken.itinerary[0].stops[0].duration_minutes = 200    # needs LLM
 
-    llm = FakeStructuredLLM([make_travel_response()])
+    llm = FakeStructuredLLM([PlanPatch(days=[make_travel_response().itinerary[0]])])
     state = _run(broken, llm)
     stages = [r.stage for r in summarize_verification(state).history]
 
@@ -108,10 +109,7 @@ def test_attempts_are_bounded_and_best_plan_is_returned():
     broken = make_travel_response()
     broken.itinerary[0].stops[0].duration_minutes = 200   # 1 error
 
-    worse = make_travel_response()
-    worse.hotels = []
-    worse.restaurants = []
-    worse.itinerary[0].stops[0].duration_minutes = 200    # 3 errors
+    worse = PlanPatch(hotels=[], restaurants=[])          # leaves the overlap: 3 errors
 
     llm = FakeStructuredLLM([worse, worse, worse])
     state = _run(broken, llm, max_attempts=2)
@@ -135,3 +133,15 @@ def test_llm_repair_failure_stops_loop_gracefully():
     assert not summary.passed
     assert summary.final_error_count == 1
     assert state["structured_response"] is not None
+
+
+def test_repair_prompt_contains_only_the_failing_day():
+    broken = make_travel_response()
+    broken.itinerary[0].stops[0].duration_minutes = 200   # day 1 only
+
+    llm = FakeStructuredLLM([PlanPatch(days=[make_travel_response().itinerary[0]])])
+    _run(broken, llm)
+
+    assert "Explore the fort" in llm.prompts[0]           # day 1 stop
+    assert "Churches of Old Goa" not in llm.prompts[0]    # day 2 stop left out
+    assert "Fisherman's Wharf\",\"cuisine" not in llm.prompts[0]  # restaurants left out

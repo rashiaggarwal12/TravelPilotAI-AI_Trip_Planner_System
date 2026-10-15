@@ -22,6 +22,8 @@ from tools.place_search_tool import PlaceSearchTool
 from tools.weather_info_tool import WeatherInfoTool
 from utils.api_retry import retry_api_call
 from utils.model_loader import ModelLoader
+from utils.structured_recovery import invoke_structured
+from verification.patch import PlanPatch
 
 logger = get_logger(__name__)
 
@@ -82,7 +84,7 @@ class MultiAgentGraphBuilder:
         self.experience_llm = load("experience_specialist").bind_tools(self.experience_tools)
 
         self.synthesizer_llm = load("synthesizer").with_structured_output(TravelResponse)
-        self.verification_loop = VerificationLoop(load("repair").with_structured_output(TravelResponse))
+        self.verification_loop = VerificationLoop(load("repair").with_structured_output(PlanPatch))
 
         self.graph = None
 
@@ -158,9 +160,11 @@ class MultiAgentGraphBuilder:
             experience_output=state.get("experience_output") or "(no experience information gathered)",
         )
 
-        @retry_api_call(attempts=3, min_wait=1.0, max_wait=4.0, exceptions=(Exception,))
+        # Two attempts, not three: each retry re-generates the whole ~5k
+        # token plan against the free tier's per-minute budget.
+        @retry_api_call(attempts=2, min_wait=1.0, max_wait=4.0, exceptions=(Exception,))
         def _generate_structured_output():
-            return self.synthesizer_llm.invoke(prompt)
+            return invoke_structured(self.synthesizer_llm, prompt, TravelResponse)
 
         try:
             structured = _generate_structured_output()
