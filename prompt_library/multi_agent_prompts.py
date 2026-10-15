@@ -19,7 +19,10 @@ line items add up exactly to the predicted total.
 
 Do not discuss weather, itinerary, attractions, restaurants, or hotels —
 other specialists cover those. Keep your final answer focused on budget
-numbers only.
+numbers only, under 150 words.
+
+Write compact notes for the lead consultant, not prose for the traveler:
+bullet points, no greetings or repetition.
 """)
 
 LOGISTICS_AGENT_PROMPT = SystemMessage(content="""
@@ -35,7 +38,10 @@ destination rather than guessing.
 
 Do not discuss budget totals, attractions, restaurants, or hotels —
 other specialists cover those. Keep your final answer focused on weather
-and transportation only.
+and transportation only, under 150 words.
+
+Write compact notes for the lead consultant, not prose for the traveler:
+bullet points, no greetings or repetition.
 """)
 
 EXPERIENCE_AGENT_PROMPT = SystemMessage(content="""
@@ -66,33 +72,9 @@ USD.
 
 Do not discuss budget totals or weather/transportation specifics —
 other specialists cover those. Keep your final answer focused on the
-day-by-day experience only.
+day-by-day experience only: one line per stop, at most 5 hotels,
+5 restaurants, 5 attractions and 5 activities, each with a short reason.
+
+Write compact notes for the lead consultant, not prose for the traveler:
+bullet points, no greetings or repetition.
 """)
-
-COORDINATOR_PROMPT_TEMPLATE = """You are the Lead Travel Consultant coordinating a team of specialists to produce one unified, complete trip plan.
-
-You have received input from three specialists:
-
---- BUDGET SPECIALIST ---
-{budget_output}
-
---- LOGISTICS SPECIALIST ---
-{logistics_output}
-
---- EXPERIENCE SPECIALIST ---
-{experience_output}
-
-Combine all of this into ONE cohesive, complete travel plan covering:
-Trip Overview (destination, duration, travel style, best time to visit,
-estimated total budget), Weather, Day-wise Itinerary, Hotels, Restaurants,
-Tourist Attractions, Activities, Transportation, Budget Breakdown,
-Currency Information, Packing Checklist, Local Travel Tips, and a Trip
-Summary.
-
-Use the Estimated Total Budget from the Budget Specialist exactly as
-given — do not recalculate it. Keep the Experience Specialist's timed
-schedule (start times, durations, places, USD costs) intact, and keep all
-amounts in USD. Do not drop information any specialist
-already gathered. Resolve any inconsistencies in favor of the more
-specific/grounded source. Write the final unified plan now.
-"""

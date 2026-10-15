@@ -1,6 +1,10 @@
 {
-  "mae_usd": 784.18,
-  "rmse_usd": 1420.38,
+  "mae_usd": 281.74,
+  "rmse_usd": 585.25,
+  "mape_pct": 11.9,
+  "baseline_mape_pct": 81.59,
+  "baseline": "per-destination median cost/day x duration",
+  "target_transform": "log",
   "n_train": 4800,
   "n_test": 1200,
   "target_mean_usd": 2439.81,

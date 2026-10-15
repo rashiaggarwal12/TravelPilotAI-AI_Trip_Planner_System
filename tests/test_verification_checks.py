@@ -86,10 +86,23 @@ def test_day_cost_below_its_stops_is_a_warning():
     assert report.passed  # warnings never block
 
 
-def test_accommodation_that_cannot_cover_cheapest_hotel_is_a_warning():
+def test_unaffordable_hotels_are_an_error_owned_by_experience():
     plan = make_travel_response()
     plan.hotels[0].price_per_night_usd = 400
-    assert "budget.accommodation_covers_hotels" in _checks(verify(plan, CTX), "warning")
+    errors = [v for v in verify(plan, CTX).errors if v.check == "budget.accommodation_covers_hotels"]
+    assert errors and errors[0].owner == "experience"
+
+
+def test_no_travel_buffer_needed_after_a_transit_stop():
+    plan = make_travel_response()
+    plan.itinerary[1].stops = [
+        Stop(start_time="09:00", duration_minutes=30, title="Taxi to the basilica",
+             location="Hotel to Basilica", category="transit"),
+        Stop(start_time="09:30", duration_minutes=60, title="Basilica", location="Basilica of Bom Jesus",
+             category="sightseeing"),
+        Stop(start_time="12:30", duration_minutes=60, title="Lunch", location="Panjim Market", category="meal"),
+    ]
+    assert "schedule.travel_buffer" not in _checks(verify(plan, CTX))
 
 
 def test_unparseable_time_is_an_error():

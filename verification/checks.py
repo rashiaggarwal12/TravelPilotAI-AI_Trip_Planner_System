@@ -152,10 +152,13 @@ def check_accommodation_covers_hotels(plan: TravelResponse, ctx: VerificationCon
     cheapest = min(h.price_per_night_usd for h in plan.hotels)
     needed = cheapest * nights * rooms
     if plan.budget.accommodation < needed * 0.8:
-        return [_v("budget.accommodation_covers_hotels", "warning", "budget",
+        # An error, not a warning: a plan whose every recommended hotel is
+        # unaffordable isn't usable. The total is fixed by the cost model,
+        # so the fix is cheaper lodging (experience), not a bigger budget.
+        return [_v("budget.accommodation_covers_hotels", "error", "experience",
                    f"Accommodation budget ${plan.budget.accommodation:,.0f} can't cover even the cheapest "
                    f"recommended hotel (${cheapest:,.0f}/night x {nights} night(s) x {rooms} room(s) "
-                   f"= ${needed:,.0f}).", "budget.accommodation")]
+                   f"= ${needed:,.0f}). Recommend lodging that fits the budget.", "hotels")]
     return []
 
 
@@ -239,7 +242,9 @@ def check_travel_buffer(plan: TravelResponse, ctx: VerificationContext) -> List[
     for i, day in enumerate(plan.itinerary):
         stops = sorted(_parsed_stops(day), key=lambda p: p[1])
         for (_, _, end_a, a), (jb, start_b, _, b) in zip(stops, stops[1:]):
-            if b.category == "transit" or a.location.strip().lower() == b.location.strip().lower():
+            # A transit stop *is* the travel time: nothing extra is needed
+            # before it, or after it at the place it travelled to.
+            if "transit" in (a.category, b.category) or a.location.strip().lower() == b.location.strip().lower():
                 continue
             gap = start_b - end_a
             if gap < 0:

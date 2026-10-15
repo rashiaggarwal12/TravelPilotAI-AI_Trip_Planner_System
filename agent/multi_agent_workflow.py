@@ -4,14 +4,14 @@ from langchain_core.messages import AIMessage
 from langgraph.graph import START, StateGraph
 from langgraph.prebuilt import ToolNode, tools_condition
 
-from exception.exceptionhandling import AgentExecutionError, ConfigurationError, StructuredOutputError
+from agent.context import PLAN_MESSAGE_NAME, latest_user_request, specialist_view
 from agent.verification_loop import VerificationLoop, VerifiedPlanState, reset_verification_state
+from exception.exceptionhandling import ConfigurationError, StructuredOutputError
 from logger.logging import get_logger
 from models.travel_response import TravelResponse
-from prompt_library.formatter_prompts import FORMATTER_INSTRUCTIONS
+from prompt_library.formatter_prompts import SYNTHESIZER_PROMPT
 from prompt_library.multi_agent_prompts import (
     BUDGET_AGENT_PROMPT,
-    COORDINATOR_PROMPT_TEMPLATE,
     EXPERIENCE_AGENT_PROMPT,
     LOGISTICS_AGENT_PROMPT,
 )
@@ -32,7 +32,6 @@ class MultiAgentState(VerifiedPlanState):
     experience_output: Optional[str]
 
 
-
 # 401 unauthorized, 403 forbidden, 404 model not found: retrying or
 # degrading can't help, so these abort the run immediately.
 FATAL_PROVIDER_STATUS_CODES = {401, 403, 404}
@@ -43,15 +42,20 @@ def _select_tools_by_name(tool_list, names):
 
 
 class MultiAgentGraphBuilder:
-    """Refactor of the single planner+reviewer pipeline into three
-    specialist agents (budget, logistics, experience/personalization)
-    coordinated toward one final plan, per trip_planner.md Phase 2.
+    """Three specialist agents (budget, logistics, experience) each run
+    their own tool loop, then a synthesizer merges their notes straight
+    into the structured TravelResponse, which goes through the verify ->
+    repair loop.
+
+    Each specialist and the synthesizer can use a different model (config
+    llm.groq.roles), and each specialist sees only the user's requests
+    plus its own tool loop (agent/context.py). Both keep every prompt
+    inside Groq's free-tier limits.
     """
 
     def __init__(self, model_provider: str = "groq"):
 
         self.model_loader = ModelLoader(model_provider=model_provider)
-        self.llm = self.model_loader.load_llm()
 
         weather_tools = WeatherInfoTool().weather_tool_list
         place_tools = PlaceSearchTool().place_search_tool_list
@@ -72,12 +76,13 @@ class MultiAgentGraphBuilder:
             place_tools, {"search_attractions", "search_restaurants", "search_activities"}
         )
 
-        self.budget_llm = self.llm.bind_tools(self.budget_tools)
-        self.logistics_llm = self.llm.bind_tools(self.logistics_tools)
-        self.experience_llm = self.llm.bind_tools(self.experience_tools)
+        load = self.model_loader.load_llm
+        self.budget_llm = load("budget_specialist").bind_tools(self.budget_tools)
+        self.logistics_llm = load("logistics_specialist").bind_tools(self.logistics_tools)
+        self.experience_llm = load("experience_specialist").bind_tools(self.experience_tools)
 
-        self.structured_llm = self.llm.with_structured_output(TravelResponse)
-        self.verification_loop = VerificationLoop(self.structured_llm)
+        self.synthesizer_llm = load("synthesizer").with_structured_output(TravelResponse)
+        self.verification_loop = VerificationLoop(load("repair").with_structured_output(TravelResponse))
 
         self.graph = None
 
@@ -86,7 +91,8 @@ class MultiAgentGraphBuilder:
     # --------------------------------------------------
 
     def _run_specialist(self, state: MultiAgentState, llm_with_tools, system_prompt, output_key: str):
-        messages = state["messages"]
+        agent_name = output_key.removesuffix("_output")
+        messages = specialist_view(state["messages"], agent_name)
 
         @retry_api_call(attempts=2, min_wait=0.5, max_wait=2.0, exceptions=(Exception,))
         def _invoke():
@@ -111,11 +117,15 @@ class MultiAgentGraphBuilder:
             )
             response = AIMessage(
                 content=(
-                    f"({output_key.replace('_output', '').title()} specialist "
+                    f"({agent_name.title()} specialist "
                     "could not complete this turn due to a tool error; "
                     "proceeding with the information gathered so far.)"
                 )
             )
+
+        # Tag the turn so specialist_view can give this agent back exactly
+        # its own history on the next loop iteration.
+        response.name = agent_name
 
         update = {"messages": [response]}
 
@@ -134,53 +144,34 @@ class MultiAgentGraphBuilder:
         return self._run_specialist(state, self.experience_llm, EXPERIENCE_AGENT_PROMPT, "experience_output")
 
     # --------------------------------------------------
-    # Coordinator — synthesizes the three specialists into one plan
+    # Synthesizer — specialist notes -> structured TravelResponse
     # --------------------------------------------------
 
-    def coordinator_agent(self, state: MultiAgentState):
-        prompt = COORDINATOR_PROMPT_TEMPLATE.format(
+    def synthesizer_agent(self, state: MultiAgentState):
+        # One structured call instead of a free-text coordinator followed by
+        # a formatter: the coordinator's merged prose alone was ~9.6k
+        # tokens, over the free tier's per-request ceiling.
+        prompt = SYNTHESIZER_PROMPT.format(
+            request=latest_user_request(state["messages"]),
             budget_output=state.get("budget_output") or "(no budget information gathered)",
             logistics_output=state.get("logistics_output") or "(no logistics information gathered)",
             experience_output=state.get("experience_output") or "(no experience information gathered)",
         )
 
-        @retry_api_call(attempts=2, min_wait=1.0, max_wait=3.0, exceptions=(Exception,))
-        def _invoke():
-            return self.llm.invoke(prompt)
-
-        try:
-            response = _invoke()
-        except Exception as e:
-            logger.error("Coordinator synthesis failed after retries: %s", e)
-            raise AgentExecutionError(
-                "The travel agent could not synthesize the specialists' findings into a final plan."
-            ) from e
-
-        return {"messages": [AIMessage(content=response.content)]}
-
-    # --------------------------------------------------
-    # Formatter Agent — emits structured TravelResponse JSON
-    # --------------------------------------------------
-
-    def formatter_agent(self, state: MultiAgentState):
-        final_answer = state["messages"][-1].content
-
         @retry_api_call(attempts=3, min_wait=1.0, max_wait=4.0, exceptions=(Exception,))
         def _generate_structured_output():
-            return self.structured_llm.invoke(
-                FORMATTER_INSTRUCTIONS.format(final_answer=final_answer)
-            )
+            return self.synthesizer_llm.invoke(prompt)
 
         try:
             structured = _generate_structured_output()
         except Exception as e:
-            logger.error("Structured output generation failed after retries: %s", e)
+            logger.error("Structured synthesis failed after retries: %s", e)
             raise StructuredOutputError(
-                "The agent could not convert its itinerary into the required structured format.",
+                "The travel agent could not synthesize the specialists' findings into a structured plan.",
             ) from e
 
         return {
-            "messages": [AIMessage(content=structured.model_dump_json(indent=2))],
+            "messages": [AIMessage(content=structured.model_dump_json(), name=PLAN_MESSAGE_NAME)],
             "structured_response": structured,
             **reset_verification_state(),
         }
@@ -198,8 +189,7 @@ class MultiAgentGraphBuilder:
         builder.add_node("logistics_tools", ToolNode(self.logistics_tools))
         builder.add_node("experience", self.experience_agent)
         builder.add_node("experience_tools", ToolNode(self.experience_tools))
-        builder.add_node("coordinator", self.coordinator_agent)
-        builder.add_node("formatter", self.formatter_agent)
+        builder.add_node("synthesizer", self.synthesizer_agent)
 
         builder.add_edge(START, "budget")
 
@@ -220,12 +210,11 @@ class MultiAgentGraphBuilder:
         builder.add_conditional_edges(
             "experience",
             tools_condition,
-            {"tools": "experience_tools", "__end__": "coordinator"},
+            {"tools": "experience_tools", "__end__": "synthesizer"},
         )
         builder.add_edge("experience_tools", "experience")
 
-        builder.add_edge("coordinator", "formatter")
-        self.verification_loop.add_to_graph(builder, source="formatter")
+        self.verification_loop.add_to_graph(builder, source="synthesizer")
 
         self.graph = builder.compile(checkpointer=checkpointer)
 

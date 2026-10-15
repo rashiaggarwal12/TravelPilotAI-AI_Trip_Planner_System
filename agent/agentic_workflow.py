@@ -2,6 +2,7 @@ from langchain_core.messages import AIMessage
 from langgraph.graph import START, StateGraph
 from langgraph.prebuilt import ToolNode, tools_condition
 
+from agent.context import PLAN_MESSAGE_NAME, compact_tool_results
 from agent.verification_loop import VerificationLoop, VerifiedPlanState, reset_verification_state
 from exception.exceptionhandling import StructuredOutputError
 from logger.logging import get_logger
@@ -32,7 +33,7 @@ class GraphBuilder:
             model_provider=model_provider
         )
 
-        self.llm = self.model_loader.load_llm()
+        self.llm = self.model_loader.load_llm("planner")
 
         self.weather_tools = WeatherInfoTool()
         self.place_tools = PlaceSearchTool()
@@ -58,9 +59,11 @@ class GraphBuilder:
             self.tools
         )
 
-        self.structured_llm = self.llm.with_structured_output(TravelResponse)
+        self.structured_llm = self.model_loader.load_llm("synthesizer").with_structured_output(TravelResponse)
 
-        self.verification_loop = VerificationLoop(self.structured_llm)
+        self.verification_loop = VerificationLoop(
+            self.model_loader.load_llm("repair").with_structured_output(TravelResponse)
+        )
 
         self.system_prompt = SYSTEM_PROMPT
 
@@ -75,7 +78,9 @@ class GraphBuilder:
         state: TravelPlannerState,
     ):
 
-        messages = state["messages"]
+        # Raw search dumps are the bulk of the planner's history; trimming
+        # them keeps the prompt under the free tier's per-request ceiling.
+        messages = compact_tool_results(state["messages"])
 
         response = self.llm_with_tools.invoke(
 
@@ -127,7 +132,8 @@ class GraphBuilder:
             "messages": [
 
                 AIMessage(
-                    content=structured.model_dump_json(indent=2)
+                    content=structured.model_dump_json(),
+                    name=PLAN_MESSAGE_NAME,
                 )
 
             ],

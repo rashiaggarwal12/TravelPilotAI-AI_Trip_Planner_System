@@ -210,20 +210,24 @@ class TravelResponse(BaseModel):
 
     itinerary: List[DayPlan]
 
-    hotels: List[Hotel]
+    # Lists default to empty rather than being required: Groq validates the
+    # tool call server-side, so one omitted list used to reject an entire
+    # otherwise-complete plan. Missing hotels/restaurants/attractions are
+    # caught by the verifier's structure.required_sections check instead.
+    hotels: List[Hotel] = Field(default_factory=list)
 
-    restaurants: List[Restaurant]
+    restaurants: List[Restaurant] = Field(default_factory=list)
 
-    attractions: List[Attraction]
+    attractions: List[Attraction] = Field(default_factory=list)
 
-    activities: List[Activity]
+    activities: List[Activity] = Field(default_factory=list)
 
-    transportation: Transportation
+    transportation: Transportation = Field(default_factory=Transportation)
 
     budget: BudgetBreakdown
 
     currency: Optional[CurrencyInfo] = None
 
-    travel_tips: List[str]
+    travel_tips: List[str] = Field(default_factory=list)
 
-    trip_summary_points: List[str]
+    trip_summary_points: List[str] = Field(default_factory=list)

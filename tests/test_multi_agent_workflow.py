@@ -8,7 +8,6 @@ the whole pipeline).
 import pytest
 
 from agent.multi_agent_workflow import MultiAgentGraphBuilder
-from exception.exceptionhandling import AgentExecutionError
 
 
 def test_specialist_tool_lists_are_correctly_scoped():
@@ -55,26 +54,29 @@ def test_specialist_degrades_gracefully_on_repeated_tool_call_errors(monkeypatch
     assert "error" in result["experience_output"].lower() or "could not" in result["experience_output"].lower()
 
 
-def test_coordinator_raises_clean_error_instead_of_crashing_on_llm_failure(monkeypatch):
-    """Regression test: a raw groq.RateLimitError from the coordinator's
-    unprotected LLM call used to propagate as an unhandled 500 instead of
-    our structured error format.
+def test_synthesizer_raises_clean_error_instead_of_crashing_on_llm_failure(monkeypatch):
+    """Regression test: a raw groq.RateLimitError from the final synthesis
+    call used to propagate as an unhandled 500 instead of our structured
+    error format.
     """
+    from exception.exceptionhandling import StructuredOutputError
+
     builder = MultiAgentGraphBuilder(model_provider="groq")
 
     def always_fails(*args, **kwargs):
         raise RuntimeError("Error code: 429 - rate_limit_exceeded")
 
-    monkeypatch.setattr(type(builder.llm), "invoke", always_fails)
+    monkeypatch.setattr(type(builder.synthesizer_llm), "invoke", always_fails)
 
     state = {
+        "messages": [],
         "budget_output": "Total: $500",
         "logistics_output": "Sunny, 25C",
         "experience_output": "Visit the beach",
     }
 
-    with pytest.raises(AgentExecutionError):
-        builder.coordinator_agent(state)
+    with pytest.raises(StructuredOutputError):
+        builder.synthesizer_agent(state)
 
 
 def test_specialist_fails_fast_on_provider_config_errors(monkeypatch):

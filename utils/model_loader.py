@@ -1,6 +1,8 @@
 import os
-from typing import Literal
+from functools import lru_cache
+from typing import Literal, Optional
 
+import httpx
 from dotenv import load_dotenv
 from langchain_groq import ChatGroq
 from langchain_openai import ChatOpenAI
@@ -8,6 +10,18 @@ from langchain_openai import ChatOpenAI
 from utils.config_loader import load_config
 
 load_dotenv()
+
+# Per-role overrides a config entry may set on ChatGroq.
+_GROQ_ROLE_KEYS = ("model_name", "max_tokens", "reasoning_effort", "reasoning_format", "temperature")
+
+
+@lru_cache(maxsize=1)
+def _shared_http_clients():
+    """One connection pool for every ChatGroq instance. Each instance
+    otherwise builds its own clients and TLS context (~2s apiece on
+    Windows), which made building the six-role graph take ~12s.
+    """
+    return httpx.Client(), httpx.AsyncClient()
 
 
 class ModelLoader:
@@ -17,7 +31,14 @@ class ModelLoader:
         self.model_provider = model_provider
         self.config = load_config()
 
-    def load_llm(self):
+    def load_llm(self, role: Optional[str] = None):
+        """Builds the chat model, optionally for a named agent role.
+
+        Roles (llm.groq.roles in config.yaml) let each agent use its own
+        model. On Groq's free tier every model has a separate tokens-per-
+        minute bucket, so spreading roles across models multiplies usable
+        throughput without paying for a higher tier.
+        """
 
         if self.model_provider == "groq":
 
@@ -29,12 +50,24 @@ class ModelLoader:
                 )
 
             groq_config = self.config["llm"]["groq"]
+            settings = {k: groq_config[k] for k in _GROQ_ROLE_KEYS if k in groq_config}
+
+            if role:
+                role_config = (groq_config.get("roles") or {}).get(role) or {}
+                settings.update({k: role_config[k] for k in _GROQ_ROLE_KEYS if k in role_config})
+
+            http_client, http_async_client = _shared_http_clients()
 
             return ChatGroq(
-                model=groq_config["model_name"],
+                model=settings.pop("model_name"),
+                http_client=http_client,
+                http_async_client=http_async_client,
                 api_key=api_key,
-                temperature=0.2,
-                max_tokens=groq_config.get("max_tokens"),
+                temperature=settings.pop("temperature", 0.2),
+                # The Groq SDK retries 429s itself, sleeping for the
+                # server's retry-after, so rate limits become waits.
+                max_retries=groq_config.get("max_retries", 2),
+                **settings,
             )
 
         elif self.model_provider == "openai":

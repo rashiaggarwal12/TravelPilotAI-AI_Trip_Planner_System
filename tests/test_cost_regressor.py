@@ -53,3 +53,37 @@ def test_luxury_travel_style_predicts_higher_cost_than_budget():
     luxury = predictor.predict("Paris, France", "Shoulder", "Luxury", 5, 2)
 
     assert luxury["predicted_total_cost_usd"] > budget["predicted_total_cost_usd"]
+
+
+def test_cheap_trips_are_predicted_within_25pct_of_generating_formula():
+    """Regression: fit on raw dollars, the model predicted <= $0 for cheap
+    trips (clamped to the $1 floor), so a 3-day budget Goa trip cost "$1".
+    Now trained in log space; check against the formula that generated
+    the data (noise-free).
+    """
+    from ml.data.destination_catalog import (
+        PARTY_SIZE_SHARED_COST_FACTOR,
+        SEASON_MULTIPLIERS,
+        TRAVEL_STYLE_MULTIPLIERS,
+    )
+
+    predictor = get_cost_predictor()
+
+    for destination, season, style, days, party in [
+        ("Goa, India", "Peak", "Budget", 3, 1),
+        ("Hanoi, Vietnam", "Off-Season", "Budget", 2, 1),
+        ("Bangkok, Thailand", "Shoulder", "Budget", 3, 2),
+        ("Zurich, Switzerland", "Peak", "Luxury", 10, 4),
+    ]:
+        expected = (
+            DESTINATIONS[destination]["base_daily_cost_usd"] * days
+            * SEASON_MULTIPLIERS[season] * TRAVEL_STYLE_MULTIPLIERS[style]
+            * (1 + (party - 1) * PARTY_SIZE_SHARED_COST_FACTOR)
+        )
+        predicted = predictor.predict(destination, season, style, days, party)["predicted_total_cost_usd"]
+        assert abs(predicted - expected) / expected < 0.25, (destination, predicted, expected)
+
+
+def test_regressor_beats_lookup_baseline():
+    m = get_cost_predictor().metrics
+    assert m["mape_pct"] < m["baseline_mape_pct"] / 2
