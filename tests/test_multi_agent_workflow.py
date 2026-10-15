@@ -98,3 +98,23 @@ def test_specialist_fails_fast_on_provider_config_errors(monkeypatch):
 
     with pytest.raises(ConfigurationError):
         builder.budget_agent({"messages": ["Plan a trip to Goa"]})
+
+
+def test_specialist_stops_on_exhausted_rate_limit_instead_of_degrading(monkeypatch):
+    """A daily-quota 429 used to degrade into a plan built without that
+    specialist's research, which the eval then scored as a real result.
+    """
+    from exception.exceptionhandling import AgentExecutionError
+
+    builder = MultiAgentGraphBuilder(model_provider="groq")
+
+    class RateLimited(Exception):
+        status_code = 429
+
+    def always_429(*args, **kwargs):
+        raise RateLimited("Rate limit reached ... tokens per day (TPD)")
+
+    monkeypatch.setattr(type(builder.experience_llm), "invoke", always_429)
+
+    with pytest.raises(AgentExecutionError):
+        builder.experience_agent({"messages": ["Plan a trip to Goa"]})

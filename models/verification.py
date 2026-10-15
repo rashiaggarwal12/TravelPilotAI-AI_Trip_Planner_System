@@ -55,3 +55,4 @@ class VerificationSummary(BaseModel):
     final_error_count: int
     violations: List[Violation]
     history: List[VerificationRound]
+    repair_error: Optional[str] = Field(None, description="Why an LLM repair attempt failed, if it did")

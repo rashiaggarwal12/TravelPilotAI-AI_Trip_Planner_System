@@ -145,3 +145,18 @@ def test_repair_prompt_contains_only_the_failing_day():
     assert "Explore the fort" in llm.prompts[0]           # day 1 stop
     assert "Churches of Old Goa" not in llm.prompts[0]    # day 2 stop left out
     assert "Fisherman's Wharf\",\"cuisine" not in llm.prompts[0]  # restaurants left out
+
+
+def test_repair_error_is_reported_in_summary():
+    broken = make_travel_response()
+    broken.itinerary[0].stops[0].duration_minutes = 200
+
+    llm = FakeStructuredLLM([RuntimeError("Error code: 429 - tokens per day (TPD)")] * 2)
+    summary = summarize_verification(_run(broken, llm))
+
+    assert "429" in summary.repair_error
+
+
+def test_successful_run_has_no_repair_error():
+    summary = summarize_verification(_run(make_travel_response(), FakeStructuredLLM([])))
+    assert summary.repair_error is None

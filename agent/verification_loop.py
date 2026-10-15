@@ -40,6 +40,7 @@ class VerifiedPlanState(MessagesState):
     verification_history: List[VerificationRound]
     repair_attempts: int
     repair_stage: str
+    repair_error: Optional[str]
     best_response: Optional[TravelResponse]
     best_verification: Optional[VerificationReport]
 
@@ -54,6 +55,7 @@ def reset_verification_state() -> dict:
         "verification_history": [],
         "repair_attempts": 0,
         "repair_stage": "initial",
+        "repair_error": None,
         "best_response": None,
         "best_verification": None,
     }
@@ -177,6 +179,9 @@ class VerificationLoop:
                 "repair_attempts": self.max_repair_attempts,
                 "repair_stage": "deterministic_fix" if fixes else "llm_repair",
                 "verification_history": history,
+                # Surfaced so callers (and the eval) can tell "repair
+                # couldn't fix it" apart from "repair never ran".
+                "repair_error": str(e)[:300],
             }
 
         return {
@@ -220,4 +225,5 @@ def summarize_verification(state: dict) -> Optional[VerificationSummary]:
         final_error_count=len(report.errors),
         violations=report.violations,
         history=history,
+        repair_error=state.get("repair_error"),
     )

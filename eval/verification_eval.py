@@ -96,6 +96,13 @@ async def run_pending(max_items=None, architectures=("multi",)) -> dict:
 
         summary = summarize_verification(state)
         plan = state.get("structured_response")
+
+        # A repair that died on quota says nothing about repair quality;
+        # scoring it would understate self-correction. Retry later instead.
+        if summary and summary.repair_error and _is_rate_limit(RuntimeError(summary.repair_error)):
+            logger.warning("Deferring %r (%s): repair hit a rate limit.", item["query"], item["architecture"])
+            deferred += 1
+            continue
         save_verification_item_result(item["query"], item["architecture"], {
             "hard_failure": summary is None or plan is None,
             "verification_json": summary.model_dump_json() if summary else None,

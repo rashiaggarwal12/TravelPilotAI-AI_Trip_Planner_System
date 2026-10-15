@@ -6,7 +6,7 @@ from langgraph.prebuilt import ToolNode, tools_condition
 
 from agent.context import PLAN_MESSAGE_NAME, latest_user_request, specialist_view
 from agent.verification_loop import VerificationLoop, VerifiedPlanState, reset_verification_state
-from exception.exceptionhandling import ConfigurationError, StructuredOutputError
+from exception.exceptionhandling import AgentExecutionError, ConfigurationError, StructuredOutputError
 from logger.logging import get_logger
 from models.travel_response import TravelResponse
 from prompt_library.formatter_prompts import SYNTHESIZER_PROMPT
@@ -109,6 +109,14 @@ class MultiAgentGraphBuilder:
             if getattr(e, "status_code", None) in FATAL_PROVIDER_STATUS_CODES:
                 raise ConfigurationError(
                     f"LLM provider rejected the request: {e}",
+                    details={"specialist": output_key},
+                ) from e
+            # A 429 that outlived the SDK's own retry-after waits means the
+            # quota (often the daily one) is spent. Continuing would yield a
+            # plan built without this specialist's research.
+            if getattr(e, "status_code", None) == 429:
+                raise AgentExecutionError(
+                    f"LLM rate limit exhausted during the {agent_name} specialist: {e}",
                     details={"specialist": output_key},
                 ) from e
             # E.g. the model hallucinates a tool name outside its bound tool
