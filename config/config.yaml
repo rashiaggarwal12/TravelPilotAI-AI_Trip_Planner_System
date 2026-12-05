@@ -40,6 +40,10 @@ llm:
         # per-request size check, only actual usage against the minute.
         max_tokens: 8000
         reasoning_effort: "low"
+        # Prompt + notes + tool schema, counted locally. Over this, notes
+        # are compacted/compressed first (agent/synthesis_budget.py); the
+        # hard limit is 8k tokens/minute per request.
+        prompt_token_budget: 6500
       repair:             # runs after the specialists, so it reuses their bucket
         model_name: "openai/gpt-oss-20b"
         max_tokens: 4000

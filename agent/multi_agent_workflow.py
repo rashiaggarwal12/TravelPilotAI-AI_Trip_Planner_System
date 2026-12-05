@@ -5,6 +5,13 @@ from langgraph.graph import START, StateGraph
 from langgraph.prebuilt import ToolNode, tools_condition
 
 from agent.context import PLAN_MESSAGE_NAME, latest_user_request, specialist_view
+from agent.synthesis_budget import (
+    DEFAULT_PROMPT_TOKEN_BUDGET,
+    count_tokens,
+    fit_notes,
+    llm_compressor,
+    schema_tokens,
+)
 from agent.verification_loop import VerificationLoop, VerifiedPlanState, reset_verification_state
 from exception.exceptionhandling import AgentExecutionError, ConfigurationError, StructuredOutputError
 from logger.logging import get_logger
@@ -84,6 +91,16 @@ class MultiAgentGraphBuilder:
         self.experience_llm = load("experience_specialist").bind_tools(self.experience_tools)
 
         self.synthesizer_llm = load("synthesizer").with_structured_output(TravelResponse)
+        # Plain (tool-less) specialist models, used only to shorten their
+        # own notes when the synthesis request would be too large.
+        self.note_compressors = {
+            "budget": llm_compressor(load("budget_specialist")),
+            "logistics": llm_compressor(load("logistics_specialist")),
+            "experience": llm_compressor(load("experience_specialist")),
+        }
+        synth_cfg = ((self.model_loader.config.get("llm", {}).get(model_provider, {}) or {})
+                     .get("roles", {}) or {}).get("synthesizer", {}) or {}
+        self.synthesis_token_budget = synth_cfg.get("prompt_token_budget", DEFAULT_PROMPT_TOKEN_BUDGET)
         self.verification_loop = VerificationLoop(load("repair").with_structured_output(PlanPatch))
 
         self.graph = None
@@ -161,11 +178,22 @@ class MultiAgentGraphBuilder:
         # One structured call instead of a free-text coordinator followed by
         # a formatter: the coordinator's merged prose alone was ~9.6k
         # tokens, over the free tier's per-request ceiling.
+        request = latest_user_request(state["messages"])
+        notes = {
+            "budget": state.get("budget_output") or "(no budget information gathered)",
+            "logistics": state.get("logistics_output") or "(no logistics information gathered)",
+            "experience": state.get("experience_output") or "(no experience information gathered)",
+        }
+        fixed = count_tokens(SYNTHESIZER_PROMPT.format(
+            request=request, budget_output="", logistics_output="", experience_output="",
+        )) + schema_tokens(TravelResponse)
+        notes, _ = fit_notes(notes, fixed, self.synthesis_token_budget, self.note_compressors)
+
         prompt = SYNTHESIZER_PROMPT.format(
-            request=latest_user_request(state["messages"]),
-            budget_output=state.get("budget_output") or "(no budget information gathered)",
-            logistics_output=state.get("logistics_output") or "(no logistics information gathered)",
-            experience_output=state.get("experience_output") or "(no experience information gathered)",
+            request=request,
+            budget_output=notes["budget"],
+            logistics_output=notes["logistics"],
+            experience_output=notes["experience"],
         )
 
         # Two attempts, not three: each retry re-generates the whole ~5k
