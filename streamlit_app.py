@@ -16,6 +16,7 @@ from components.details_sections import (
     render_travel_tips,
     render_trip_summary_points,
 )
+from components.ops_panel import render_ops_panel
 from components.quick_stats import render_quick_stats
 from components.summary_cards import render_summary_cards
 from components.timeline import render_timeline
@@ -107,6 +108,8 @@ with st.sidebar:
 
 ✅ Self-verifying Plans
 
+✅ Trip Monitoring & Re-planning
+
 ✅ Currency Conversion
 
 ✅ Restaurants
@@ -175,6 +178,14 @@ with st.container(border=True):
         placeholder="Example: Plan a 5-day family trip to Goa under ₹40,000"
     )
 
+    monitor_col, date_col = st.columns([1, 1])
+    monitor_trip = monitor_col.checkbox("🛰️ Monitor this trip", help="Save the plan and watch weather and exchange rates for it")
+    start_date = date_col.date_input(
+        "Trip start date",
+        value=datetime.date.today() + datetime.timedelta(days=7),
+        disabled=not monitor_trip,
+    )
+
     generate = st.button("✨ Generate Travel Plan")
 
 # -------------------- GENERATE TRIP --------------------
@@ -194,6 +205,8 @@ if generate:
             progress.progress(20)
 
             payload = {"question": user_input}
+            if monitor_trip:
+                payload["start_date"] = start_date.isoformat()
 
             progress.progress(50)
 
@@ -222,6 +235,8 @@ if generate:
         currency = data.get("currency")
 
         st.success("✅ Your travel itinerary has been generated!")
+        if response_json.get("trip_id"):
+            st.info("🛰️ Saved as a monitored trip. Alerts and proposed fixes appear in the Trip Monitor below.")
 
         render_summary_cards(data["trip_summary"], currency)
         render_verification_panel(response_json.get("verification"))
@@ -269,6 +284,11 @@ if generate:
     except Exception as e:
 
         st.exception(e)
+
+# -------------------- TRIP MONITOR --------------------
+
+st.divider()
+render_ops_panel(BASE_URL)
 
 # -------------------- FOOTER --------------------
 

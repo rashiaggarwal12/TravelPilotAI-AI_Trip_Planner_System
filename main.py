@@ -1,5 +1,7 @@
+import asyncio
 import os
 import uuid
+from datetime import date
 from contextlib import asynccontextmanager
 from typing import Optional
 
@@ -17,6 +19,10 @@ from models.travel_response import TravelResponse
 from models.verification import VerificationSummary
 from routers.eval_routes import router as eval_router
 from routers.ml_routes import router as ml_router
+from routers.trip_routes import router as trip_router
+from models.trip_ops import CreateTripRequest
+from monitoring import service as ops_service
+from monitoring.scheduler import monitor_loop
 
 load_dotenv()
 
@@ -33,7 +39,18 @@ async def lifespan(app: FastAPI):
         graph_builder = MultiAgentGraphBuilder(model_provider="groq")
         app.state.travel_agent = graph_builder(checkpointer=checkpointer)
         logger.info("Multi-agent graph compiled with SQLite checkpointer at %s", CHECKPOINT_DB_PATH)
-        yield
+
+        monitor_task = None
+        ops_cfg = ops_service.monitoring_config()
+        if ops_cfg.get("enabled"):
+            interval = ops_cfg.get("interval_minutes", 180)
+            monitor_task = asyncio.create_task(monitor_loop(interval))
+            logger.info("Trip monitor running every %s minute(s)", interval)
+        try:
+            yield
+        finally:
+            if monitor_task is not None:
+                monitor_task.cancel()
 
 
 # ---------------------------------------------------------
@@ -63,6 +80,7 @@ app.add_middleware(
 
 app.include_router(ml_router)
 app.include_router(eval_router)
+app.include_router(trip_router)
 
 # ---------------------------------------------------------
 # Request / Response Models
@@ -72,6 +90,9 @@ app.include_router(eval_router)
 class QueryRequest(BaseModel):
     question: str
     thread_id: Optional[str] = None
+    # When given, the generated plan is saved as a monitored trip starting
+    # on this date (see /trips).
+    start_date: Optional[date] = None
 
 
 class QueryResponse(BaseModel):
@@ -79,6 +100,7 @@ class QueryResponse(BaseModel):
     thread_id: str
     data: TravelResponse
     verification: Optional[VerificationSummary] = None
+    trip_id: Optional[str] = None
 
 
 # ---------------------------------------------------------
@@ -133,11 +155,20 @@ async def query_travel_agent(query: QueryRequest, request: Request):
             verification.final_error_count, verification.repair_attempts,
         )
 
+    trip_id = None
+    if query.start_date is not None:
+        trip = await asyncio.to_thread(
+            ops_service.create_trip,
+            CreateTripRequest(start_date=query.start_date, plan=structured_response, verification=verification),
+        )
+        trip_id = trip.id
+
     return QueryResponse(
         success=True,
         thread_id=thread_id,
         data=structured_response,
         verification=verification,
+        trip_id=trip_id,
     )
 
 

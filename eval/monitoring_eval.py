@@ -1,0 +1,257 @@
+"""Replay eval for travel-ops monitoring. Offline: no network, no LLM.
+
+Runs the real monitor (monitoring.service.check_trip) over the 18 plans
+the multi-agent pipeline generated in the verification eval, feeding it
+recorded forecast and exchange-rate scenarios, and scores it against hand
+labels (eval/data/outdoor_stop_labels.json) rather than against its own
+rules:
+
+1. Exposure classifier: precision/recall of "is this stop weather-exposed"
+   vs. the labels, next to a category-only baseline.
+2. Weather detection: rain is replayed on each plan day in turn; a day
+   should alert iff it has a labeled-exposed stop. Day-level precision/recall.
+3. Alert lifecycle per incident, over four ticks (rain, same rain, storm,
+   clear): alerts per incident (target 1.0), escalations caught, clears.
+4. Re-planning: share of alerts that got a code-only proposal (no LLM call
+   needed), share of those passing the gate (no new verification errors
+   and the disruption gone), and whether approving actually removes the
+   alert on the next run.
+5. Currency: alert decisions at -3% / +3% / +6% / +12% cost changes and
+   the re-pricing proposal pass rate.
+
+    python -m eval.monitoring_eval
+"""
+
+import json
+import sqlite3
+import tempfile
+from datetime import date, timedelta
+from pathlib import Path
+from typing import Dict, List
+
+from eval.storage import DB_PATH as EVAL_DB_PATH
+from eval.storage import save_eval_run
+from models.travel_response import TravelResponse
+from models.trip_ops import DailyWeather, FxQuote, MonitorRunResult, Trip
+from monitoring import service, store
+from monitoring.notifier import Notifier
+from monitoring.triggers import NON_OUTDOOR_CATEGORIES, is_outdoor
+
+LABELS_PATH = Path(__file__).resolve().parent / "data" / "outdoor_stop_labels.json"
+TODAY = date(2027, 1, 1)
+START = TODAY + timedelta(days=3)
+
+
+def load_plans() -> Dict[int, TravelResponse]:
+    conn = sqlite3.connect(EVAL_DB_PATH)
+    rows = conn.execute(
+        "SELECT id, response_json FROM verification_eval_items WHERE response_json IS NOT NULL ORDER BY id"
+    ).fetchall()
+    conn.close()
+    return {pid: TravelResponse.model_validate_json(r) for pid, r in rows}
+
+
+def _prf(tp: int, fp: int, fn: int) -> Dict:
+    p = tp / (tp + fp) if tp + fp else None
+    r = tp / (tp + fn) if tp + fn else None
+    f1 = 2 * p * r / (p + r) if p and r else None
+    rnd = lambda x: round(x, 3) if x is not None else None  # noqa: E731
+    return {"precision": rnd(p), "recall": rnd(r), "f1": rnd(f1), "tp": tp, "fp": fp, "fn": fn}
+
+
+def _weather(d: date, kind: str) -> DailyWeather:
+    if kind == "rain":
+        return DailyWeather(date=d, precipitation_probability_pct=85, precipitation_mm=12, temp_max_c=24,
+                            temp_min_c=18, wind_max_kmh=20, weather_code=63)
+    if kind == "storm":
+        return DailyWeather(date=d, precipitation_probability_pct=95, precipitation_mm=35, temp_max_c=24,
+                            temp_min_c=18, wind_max_kmh=45, weather_code=95)
+    return DailyWeather(date=d, precipitation_probability_pct=5, precipitation_mm=0, temp_max_c=24,
+                        temp_min_c=16, wind_max_kmh=10, weather_code=1)
+
+
+def _forecast(n_days: int, bad_day: int = None, kind: str = "rain") -> List[DailyWeather]:
+    return [_weather(START + timedelta(days=i), kind if i + 1 == bad_day else "fine") for i in range(n_days)]
+
+
+def _tick(trip: Trip, forecast=None, quote=None) -> MonitorRunResult:
+    result = MonitorRunResult(run_at=store.now_iso())
+    service.check_trip(store.get_trip(trip.id), TODAY, forecast, quote, result, Notifier(""),
+                       auto_propose=True, thresholds=None)
+    return result
+
+
+def _fresh_trip(plan: TravelResponse) -> Trip:
+    ts = store.now_iso()
+    return store.save_trip(Trip(id=store.new_id(), start_date=START, plan=plan, created_at=ts, updated_at=ts))
+
+
+# -----------------------------
+# 1. Classifier
+# -----------------------------
+
+def eval_classifier(plans: Dict[int, TravelResponse], labels: Dict[str, bool]) -> Dict:
+    ours = {"tp": 0, "fp": 0, "fn": 0}
+    base = {"tp": 0, "fp": 0, "fn": 0}
+    misses = []
+    for key, truth in labels.items():
+        pid, day, idx = (int(x) for x in key.split("."))
+        stop = next(d for d in plans[pid].itinerary if d.day == day).stops[idx]
+        for counts, pred in ((ours, is_outdoor(stop)), (base, stop.category in ("sightseeing", "activity"))):
+            if pred and truth:
+                counts["tp"] += 1
+            elif pred and not truth:
+                counts["fp"] += 1
+            elif truth and not pred:
+                counts["fn"] += 1
+        if is_outdoor(stop) != truth:
+            misses.append(f"{'FN' if truth else 'FP'}: {stop.title} @ {stop.location}")
+    return {
+        "n_labeled_stops": len(labels),
+        "n_exposed": sum(labels.values()),
+        "keyword_classifier": _prf(**ours),
+        "category_only_baseline": _prf(**base),
+        "errors": misses,
+    }
+
+
+# -----------------------------
+# 2-4. Weather replay
+# -----------------------------
+
+def _day_exposed(pid: int, day_plan, labels: Dict[str, bool]) -> bool:
+    for i, s in enumerate(day_plan.stops):
+        if s.category in NON_OUTDOOR_CATEGORIES:
+            continue
+        if labels.get(f"{pid}.{day_plan.day}.{i}"):
+            return True
+    return False
+
+
+def eval_weather(plans: Dict[int, TravelResponse], labels: Dict[str, bool]) -> Dict:
+    det = {"tp": 0, "fp": 0, "fn": 0}
+    incidents = alerts_raised = duplicate_alerts = escalations = cleared = 0
+    proposals = passed = approved_resolved = approvals = 0
+    tn = 0
+
+    for pid, plan in plans.items():
+        n = len(plan.itinerary)
+        for day_plan in plan.itinerary:
+            truth = _day_exposed(pid, day_plan, labels)
+
+            # Lifecycle branch: rain -> same rain -> storm -> clear.
+            trip = _fresh_trip(plan)
+            t1 = _tick(trip, _forecast(n, day_plan.day, "rain"))
+            raised = bool(t1.alerts_created)
+            if raised and truth:
+                det["tp"] += 1
+            elif raised:
+                det["fp"] += 1
+            elif truth:
+                det["fn"] += 1
+            else:
+                tn += 1
+            if not raised:
+                continue
+
+            incidents += 1
+            t2 = _tick(trip, _forecast(n, day_plan.day, "rain"))
+            t3 = _tick(trip, _forecast(n, day_plan.day, "storm"))
+            t4 = _tick(trip, _forecast(n))
+            alerts_raised += len(t1.alerts_created) + len(t2.alerts_created) + len(t3.alerts_created)
+            duplicate_alerts += len(t2.alerts_created) + len(t3.alerts_created)
+            escalations += int(bool(t3.alerts_updated))
+            cleared += int(bool(t4.alerts_cleared))
+
+            if t1.proposals_created:
+                proposals += 1
+                proposal = store.get_proposal(t1.proposals_created[0])
+                passed += int(proposal.check.passed)
+
+                # Approval branch: approve on a fresh copy, then replay
+                # the same rain. A real fix means no alert for that date.
+                trip_b = _fresh_trip(plan)
+                b1 = _tick(trip_b, _forecast(n, day_plan.day, "rain"))
+                if b1.proposals_created:
+                    approvals += 1
+                    service.approve_proposal(b1.proposals_created[0], notifier=Notifier(""))
+                    b2 = _tick(trip_b, _forecast(n, day_plan.day, "rain"))
+                    day_date = (START + timedelta(days=day_plan.day - 1)).isoformat()
+                    still = [a for a in store.list_alerts(trip_id=trip_b.id, status="open")
+                             if a.fingerprint == f"weather:{day_date}"]
+                    approved_resolved += int(not still and not b2.alerts_created)
+
+    pct = lambda a, b: round(100 * a / b, 1) if b else None  # noqa: E731
+    return {
+        "n_plan_days": sum(len(p.itinerary) for p in plans.values()),
+        "day_level_detection": {**_prf(**det), "tn": tn},
+        "incidents": incidents,
+        "alerts_per_incident": round(alerts_raised / incidents, 3) if incidents else None,
+        "duplicate_alerts": duplicate_alerts,
+        "escalation_caught_pct": pct(escalations, incidents),
+        "cleared_when_forecast_improved_pct": pct(cleared, incidents),
+        "code_only_proposal_coverage_pct": pct(proposals, incidents),
+        "code_only_proposal_pass_rate_pct": pct(passed, proposals),
+        "llm_replans_needed": incidents - proposals,
+        "approved_proposals_resolving_alert_pct": pct(approved_resolved, approvals),
+    }
+
+
+# -----------------------------
+# 5. Currency replay
+# -----------------------------
+
+CURRENCY_CASES = {-3.0: False, 3.0: False, 6.0: True, 12.0: True}  # cost change % -> should alert
+
+
+def eval_currency(plans: Dict[int, TravelResponse]) -> Dict:
+    correct = total = proposals = passed = 0
+    for plan in plans.values():
+        cur = plan.currency
+        if cur is None or not cur.usd_to_local_rate or cur.currency_code.upper() == "USD":
+            continue
+        for change_pct, should_alert in CURRENCY_CASES.items():
+            trip = _fresh_trip(plan)
+            quote = FxQuote(currency_code=cur.currency_code,
+                            usd_to_local_rate=cur.usd_to_local_rate / (1 + change_pct / 100))
+            result = _tick(trip, forecast=None, quote=quote)
+            total += 1
+            correct += int(bool(result.alerts_created) == should_alert)
+            for pid in result.proposals_created:
+                proposals += 1
+                passed += int(store.get_proposal(pid).check.passed)
+    return {
+        "n_cases": total,
+        "decision_accuracy_pct": round(100 * correct / total, 1) if total else None,
+        "reprice_proposals": proposals,
+        "reprice_pass_rate_pct": round(100 * passed / proposals, 1) if proposals else None,
+    }
+
+
+def main():
+    plans = load_plans()
+    labels = json.loads(LABELS_PATH.read_text(encoding="utf-8"))["labels"]
+
+    with tempfile.TemporaryDirectory() as tmp:
+        original = store.DB_PATH
+        store.DB_PATH = Path(tmp) / "ops_replay.sqlite"
+        try:
+            summary = {
+                "n_plans": len(plans),
+                "classifier": eval_classifier(plans, labels),
+                "weather": eval_weather(plans, labels),
+                "currency": eval_currency(plans),
+            }
+        finally:
+            store.DB_PATH = original
+
+    save_eval_run("monitoring", summary)
+    printable = {**summary, "classifier": {k: v for k, v in summary["classifier"].items() if k != "errors"}}
+    print(json.dumps(printable, indent=2))
+    print("\nClassifier errors:")
+    for line in summary["classifier"]["errors"]:
+        print("  " + line)
+
+
+if __name__ == "__main__":
+    main()

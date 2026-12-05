@@ -25,3 +25,6 @@ test_checkpoints.sqlite*
 # committed corpus: uv run python -m rag.ingest && uv run python -m rag.build_index
 rag/chroma_db/
 
+
+# Travel-ops state (trips, alerts, proposals)
+monitoring/ops.sqlite*

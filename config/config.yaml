@@ -49,3 +49,21 @@ verification:
   # Self-correction rounds after the first plan. Each round runs
   # deterministic fixes first and only calls the LLM if errors remain.
   max_repair_attempts: 2
+
+monitoring:
+  # Background monitor inside the API process. Off by default so tests and
+  # local runs never call external APIs unasked; `python -m monitoring.run`
+  # or POST /monitor/run triggers a single pass either way.
+  enabled: false
+  interval_minutes: 180
+  # Draft code-only proposals (day swap, re-pricing) as soon as an alert
+  # opens. LLM re-plans are only drafted on request, to save free-tier quota.
+  auto_propose: true
+  thresholds:
+    rain_probability_pct: 70
+    rain_mm: 5.0
+    heavy_rain_mm: 20.0
+    heat_c: 38.0
+    wind_kmh: 50.0
+    fx_warning_pct: 5.0
+    fx_critical_pct: 10.0

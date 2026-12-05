@@ -59,6 +59,19 @@ class StructuredOutputError(TravelPlannerError):
     status_code = 502
 
 
+class NotFoundError(TravelPlannerError):
+    """Raised when a trip, alert or proposal id does not exist."""
+
+    status_code = 404
+
+
+class ConflictError(TravelPlannerError):
+    """Raised when an action no longer applies, e.g. approving a proposal
+    whose trip has changed since it was drafted."""
+
+    status_code = 409
+
+
 def _error_payload(error_type: str, message: str, details: dict | None = None) -> dict:
     return {
         "success": False,

@@ -45,5 +45,5 @@ async def test_list_all_evals_endpoint(tmp_path, monkeypatch):
 
     assert response.status_code == 200
     body = response.json()
-    assert set(body["evals"].keys()) == {"retrieval", "groundedness", "architecture", "verification"}
+    assert set(body["evals"].keys()) == {"retrieval", "groundedness", "architecture", "verification", "monitoring"}
     assert body["evals"]["groundedness"]["summary"]["hallucination_reduction_pct"] == 40.0
