@@ -23,6 +23,8 @@ from routers.trip_routes import router as trip_router
 from models.trip_ops import CreateTripRequest
 from monitoring import service as ops_service
 from monitoring.scheduler import monitor_loop
+from monitoring.signals import LiveFxProvider
+from utils.currency_backfill import backfill_currency
 
 load_dotenv()
 
@@ -87,6 +89,11 @@ app.include_router(trip_router)
 # ---------------------------------------------------------
 
 
+def fx_provider():
+    """Exchange-rate source for /query (patched in tests)."""
+    return LiveFxProvider()
+
+
 class QueryRequest(BaseModel):
     question: str
     thread_id: Optional[str] = None
@@ -147,6 +154,10 @@ async def query_travel_agent(query: QueryRequest, request: Request):
         )
 
     verification = summarize_verification(result)
+
+    # The LLM often omits the currency block; derive it from the
+    # destination so the UI and the trip monitor always have one.
+    structured_response = await asyncio.to_thread(backfill_currency, structured_response, fx_provider())
 
     if verification is not None:
         logger.info(

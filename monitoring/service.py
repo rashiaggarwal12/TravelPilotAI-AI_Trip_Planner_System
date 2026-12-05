@@ -29,6 +29,7 @@ from monitoring.notifier import Notifier
 from monitoring.replanner import check_proposal, draft_proposal
 from monitoring.signals import FxProvider, WeatherProvider
 from monitoring.triggers import Detection, detect_currency, detect_weather
+from utils.currency_backfill import backfill_currency
 from utils.config_loader import load_config
 
 logger = get_logger(__name__)
@@ -53,12 +54,16 @@ def default_llm_factory():
 # Trips
 # -----------------------------
 
-def create_trip(request: CreateTripRequest, notifier: Optional[Notifier] = None) -> Trip:
+def create_trip(request: CreateTripRequest, notifier: Optional[Notifier] = None,
+                fx: Optional[FxProvider] = None) -> Trip:
+    """Saves a trip. With an fx provider, a plan missing its currency block
+    gets one (today's rate becomes the baseline currency alerts compare to)."""
     ts = store.now_iso()
+    plan = backfill_currency(request.plan, fx) if fx is not None else request.plan
     trip = Trip(
         id=store.new_id(),
         start_date=request.start_date,
-        plan=request.plan,
+        plan=plan,
         verification=request.verification,
         created_at=ts,
         updated_at=ts,

@@ -35,7 +35,9 @@ from models.travel_response import TravelResponse
 from models.trip_ops import DailyWeather, FxQuote, MonitorRunResult, Trip
 from monitoring import service, store
 from monitoring.notifier import Notifier
+from monitoring.signals import RecordedFxProvider
 from monitoring.triggers import NON_OUTDOOR_CATEGORIES, is_outdoor
+from utils.currency_backfill import COUNTRY_CURRENCIES, backfill_currency
 
 LABELS_PATH = Path(__file__).resolve().parent / "data" / "outdoor_stop_labels.json"
 TODAY = date(2027, 1, 1)
@@ -204,9 +206,17 @@ def eval_weather(plans: Dict[int, TravelResponse], labels: Dict[str, bool]) -> D
 CURRENCY_CASES = {-3.0: False, 3.0: False, 6.0: True, 12.0: True}  # cost change % -> should alert
 
 
+# Plans missing a currency block get one the way trip saving does it
+# (utils.currency_backfill). The baseline rate is arbitrary offline; only
+# the replayed percentage moves matter.
+_BASELINE_FX = RecordedFxProvider({code: 100.0 for code, _ in COUNTRY_CURRENCIES.values()})
+
+
 def eval_currency(plans: Dict[int, TravelResponse]) -> Dict:
     correct = total = proposals = passed = 0
+    with_currency_before = sum(1 for p in plans.values() if p.currency and p.currency.usd_to_local_rate)
     for plan in plans.values():
+        plan = backfill_currency(plan, _BASELINE_FX)
         cur = plan.currency
         if cur is None or not cur.usd_to_local_rate or cur.currency_code.upper() == "USD":
             continue
@@ -221,6 +231,8 @@ def eval_currency(plans: Dict[int, TravelResponse]) -> Dict:
                 proposals += 1
                 passed += int(store.get_proposal(pid).check.passed)
     return {
+        "plans_with_currency_as_generated": with_currency_before,
+        "plans_with_currency_after_backfill": total // len(CURRENCY_CASES),
         "n_cases": total,
         "decision_accuracy_pct": round(100 * correct / total, 1) if total else None,
         "reprice_proposals": proposals,

@@ -56,8 +56,8 @@ def _summary_view(trip: Trip) -> TripSummaryView:
 # -----------------------------
 
 @router.post("/trips", response_model=Trip, status_code=201)
-def create_trip(request: CreateTripRequest):
-    return service.create_trip(request)
+def create_trip(request: CreateTripRequest, fx: FxProvider = Depends(get_fx_provider)):
+    return service.create_trip(request, fx=fx)
 
 
 @router.get("/trips", response_model=List[TripSummaryView])

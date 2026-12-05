@@ -145,3 +145,14 @@ def test_finished_trips_are_completed_not_checked():
     result = service.run_monitor(weather(), None, today=START + timedelta(days=5), notifier=Notifier(""))
     assert result.trips_checked == 0
     assert store.get_trip(trip.id).status == "completed"
+
+
+def test_saving_a_trip_backfills_currency_so_fx_monitoring_works():
+    plan = three_day_plan()
+    plan.currency = None
+    trip = service.create_trip(CreateTripRequest(start_date=START, plan=plan), notifier=Notifier(""),
+                               fx=RecordedFxProvider({"INR": 83}))
+    assert trip.plan.currency.usd_to_local_rate == 83
+
+    result = run(weather(), rate=74)  # rupee strengthens 12%
+    assert any(store.get_alert(a).kind == "currency" for a in result.alerts_created)
