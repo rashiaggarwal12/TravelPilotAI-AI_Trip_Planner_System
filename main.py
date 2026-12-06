@@ -123,9 +123,20 @@ def fx_provider():
 class QueryRequest(BaseModel):
     question: str
     thread_id: Optional[str] = None
-    # When given, the generated plan is saved as a monitored trip starting
-    # on this date (see /trips).
+    # When given, the agent plans for this date (season, weather), and the
+    # plan is saved as a monitored trip starting on it (see /trips) unless
+    # `monitor` is false.
     start_date: Optional[date] = None
+    monitor: bool = True
+
+
+def agent_question(query: QueryRequest) -> str:
+    """The user's question, plus the start date when known, so the agent
+    picks the right season instead of guessing one."""
+    if query.start_date is None:
+        return query.question
+    d = query.start_date
+    return f"{query.question}\n\nThe trip starts on {d.strftime('%A')}, {d.day} {d.strftime('%B %Y')}."
 
 
 class QueryResponse(BaseModel):
@@ -163,7 +174,7 @@ async def query_travel_agent(query: QueryRequest, request: Request):
 
     messages = {
         "messages": [
-            query.question
+            agent_question(query)
         ]
     }
 
@@ -200,7 +211,7 @@ async def query_travel_agent(query: QueryRequest, request: Request):
         )
 
     trip_id = None
-    if query.start_date is not None:
+    if query.start_date is not None and query.monitor:
         trip = await asyncio.to_thread(
             ops_service.create_trip,
             CreateTripRequest(start_date=query.start_date, plan=structured_response, verification=verification),

@@ -174,7 +174,8 @@ with st.container(border=True):
     st.subheader("✈️ Plan Your Next Journey")
 
     user_input = st.text_input(
-        label="",
+        label="Travel query",
+        label_visibility="collapsed",
         placeholder="Example: Plan a 5-day family trip to Goa under ₹40,000"
     )
 
@@ -183,7 +184,8 @@ with st.container(border=True):
     start_date = date_col.date_input(
         "Trip start date",
         value=datetime.date.today() + datetime.timedelta(days=7),
-        disabled=not monitor_trip,
+        min_value=datetime.date.today(),
+        help="Used for the season and weather. Monitoring forecasts reach about 2 weeks ahead.",
     )
 
     generate = st.button("✨ Generate Travel Plan")
@@ -204,9 +206,11 @@ if generate:
 
             progress.progress(20)
 
-            payload = {"question": user_input}
-            if monitor_trip:
-                payload["start_date"] = start_date.isoformat()
+            payload = {
+                "question": user_input,
+                "start_date": start_date.isoformat(),
+                "monitor": monitor_trip,
+            }
 
             progress.progress(50)
 
@@ -218,7 +222,10 @@ if generate:
 
             progress.progress(100)
 
-        response_json = response.json()
+        try:
+            response_json = response.json()
+        except ValueError:
+            response_json = {}
 
         if response.status_code != 200 or not response_json.get("success"):
 
@@ -231,9 +238,42 @@ if generate:
             )
             st.stop()
 
-        data = response_json["data"]
-        currency = data.get("currency")
+        # Keep the result across reruns: every button click (e.g. in the
+        # Trip Monitor) reruns this script with `generate` False.
+        st.session_state["last_result"] = {
+            "response": response_json,
+            "generated_at": datetime.datetime.now().strftime("%d %B %Y • %I:%M %p"),
+        }
 
+    except requests.exceptions.ConnectionError:
+
+        st.error(
+            "❌ Cannot connect to FastAPI backend.\n\n"
+            "Please make sure your backend server is running."
+        )
+
+    except requests.exceptions.Timeout:
+
+        st.error(
+            "⏳ Request timed out.\n\n"
+            "Please try again."
+        )
+
+    except Exception as e:
+
+        st.exception(e)
+
+# -------------------- RESULT --------------------
+
+last_result = st.session_state.get("last_result")
+
+if last_result:
+
+    response_json = last_result["response"]
+    data = response_json["data"]
+    currency = data.get("currency")
+
+    try:
         st.success("✅ Your travel itinerary has been generated!")
         if response_json.get("trip_id"):
             st.info("🛰️ Saved as a monitored trip. Alerts and proposed fixes appear in the Trip Monitor below.")
@@ -253,9 +293,7 @@ if generate:
         render_travel_tips(data["travel_tips"])
         render_trip_summary_points(data["trip_summary_points"])
 
-        st.markdown(
-            f"📅 **Generated:** {datetime.datetime.now().strftime('%d %B %Y • %I:%M %p')}"
-        )
+        st.markdown(f"📅 **Generated:** {last_result['generated_at']}")
 
         st.divider()
 
@@ -266,23 +304,7 @@ if generate:
             mime="application/json",
             width="stretch",
         )
-
-    except requests.exceptions.ConnectionError:
-
-        st.error(
-            "❌ Cannot connect to FastAPI backend.\n\n"
-            "Please make sure your backend server is running."
-        )
-
-    except requests.exceptions.Timeout:
-
-        st.error(
-            "⏳ Request timed out.\n\n"
-            "Please try again."
-        )
-
     except Exception as e:
-
         st.exception(e)
 
 # -------------------- TRIP MONITOR --------------------
