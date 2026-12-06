@@ -10,6 +10,7 @@ fail validation and are re-raised as before.
 """
 
 import json
+import re
 from typing import Optional, Type, TypeVar
 
 from pydantic import BaseModel, ValidationError
@@ -30,14 +31,44 @@ def _failed_generation(exc: BaseException) -> Optional[str]:
     return None
 
 
+# Observed from the repair model: in a list of days it closes one day and
+# starts the next without "{" -> `...]},"day":2,...`. A day object always
+# begins with its "day" key right after the previous day's stops list.
+_MISSING_DAY_BRACE_RE = re.compile(r'\]\}\s*,\s*"day"\s*:')
+_ARGUMENTS_RE = re.compile(r'"arguments"\s*:\s*\{')
+
+
+def _lenient_load(text: str):
+    """Parses the generation, tolerating two observed slips: a missing "{"
+    before a day object, and junk after the payload (e.g. a stray `"}`
+    instead of the envelope's closing brace). Only a complete JSON object
+    is ever accepted: truncated output still fails, because "repairing" it
+    would silently drop the stops that were cut off."""
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError:
+        pass
+
+    text = _MISSING_DAY_BRACE_RE.sub(']},{"day":', text)
+    decoder = json.JSONDecoder()
+    match = _ARGUMENTS_RE.search(text)
+    start = match.end() - 1 if match else text.find("{")
+    if start < 0:
+        return None
+    try:
+        obj, _ = decoder.raw_decode(text, start)
+    except json.JSONDecodeError:
+        return None
+    return {"arguments": obj} if match else obj
+
+
 def recover_structured_output(exc: BaseException, model_cls: Type[T]) -> Optional[T]:
     text = _failed_generation(exc)
     if not text:
         return None
 
-    try:
-        data = json.loads(text)
-    except json.JSONDecodeError:
+    data = _lenient_load(text)
+    if data is None:
         return None
 
     # Either the bare object or a {"name": ..., "arguments": ...} tool-call envelope.

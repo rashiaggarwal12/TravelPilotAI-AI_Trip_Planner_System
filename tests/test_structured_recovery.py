@@ -47,3 +47,26 @@ def test_invoke_structured_reraises_when_unrecoverable():
 
     with pytest.raises(ToolUseFailed):
         invoke_structured(Failing(), "p", TravelResponse)
+
+
+FIXTURES = __import__("pathlib").Path(__file__).parent / "fixtures"
+
+
+def test_recovers_real_repair_patch_with_missing_day_brace_and_stray_suffix():
+    """Recorded Groq repair-model output (Cusco eval): day 2 starts without
+    "{" and the envelope ends with a stray quote."""
+    from verification.patch import PlanPatch
+
+    generation = (FIXTURES / "repair_missing_day_brace.json").read_text(encoding="utf-8")
+    patch = recover_structured_output(ToolUseFailed(generation), PlanPatch)
+    assert [d.day for d in patch.days] == [1, 2, 3, 4]
+    assert [len(d.stops) for d in patch.days] == [9, 9, 9, 6]
+    assert patch.budget.total_usd == 205.09
+
+
+def test_truncated_patch_is_not_recovered_even_after_brace_repair():
+    from verification.patch import PlanPatch
+
+    generation = (FIXTURES / "repair_missing_day_brace.json").read_text(encoding="utf-8")
+    cut = generation[: len(generation) // 2]  # mid-day: closing it would silently drop stops
+    assert recover_structured_output(ToolUseFailed(cut), PlanPatch) is None
