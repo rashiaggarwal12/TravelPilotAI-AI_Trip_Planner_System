@@ -7,6 +7,10 @@ STAGE_LABELS = {
 }
 
 
+def _count(n: int, noun: str) -> str:
+    return f"{n} {noun}" + ("" if n == 1 else "s")
+
+
 def render_verification_panel(verification: dict | None):
 
     st.markdown("## ✅ Plan Verification")
@@ -20,8 +24,13 @@ def render_verification_panel(verification: dict | None):
 
     if verification["passed"]:
         st.success(
-            f"Passed all hard checks after {verification['repair_attempts']} repair round(s) "
-            f"({verification['initial_error_count']} → {verification['final_error_count']} errors)."
+            "Passed all hard checks."
+            + (
+                f" The first draft had {_count(verification['initial_error_count'], 'error')}; "
+                f"{_count(verification['repair_attempts'], 'repair round')} fixed "
+                + ("it." if verification["initial_error_count"] == 1 else "them.")
+                if verification["repair_attempts"] else ""
+            )
         )
     else:
         st.error(
@@ -33,16 +42,16 @@ def render_verification_panel(verification: dict | None):
     if history:
         cols = st.columns(len(history))
         for col, rnd in zip(cols, history):
-            col.metric(
-                STAGE_LABELS.get(rnd["stage"], rnd["stage"]),
-                f"{rnd['error_count']} errors",
-                f"{rnd['warning_count']} warnings",
-                delta_color="off",
-            )
+            col.metric(STAGE_LABELS.get(rnd["stage"], rnd["stage"]), _count(rnd["error_count"], "error"))
+            col.caption(_count(rnd["warning_count"], "warning"))
 
-    for v in errors:
-        st.markdown(f"- ❌ **{v['check']}** ({v['owner']}): {v['message']}")
-    for v in warnings:
-        st.markdown(f"- ⚠️ **{v['check']}** ({v['owner']}): {v['message']}")
+    if errors:
+        st.markdown("**Errors** (the plan breaks a hard rule):")
+        for v in errors:
+            st.markdown(f"- ❌ {v['message']} `{v['check']}`")
+    if warnings:
+        st.markdown("**Suggestions** (worth a look, but the plan is still valid):")
+        for v in warnings:
+            st.markdown(f"- 💡 {v['message']} `{v['check']}`")
 
     st.divider()
