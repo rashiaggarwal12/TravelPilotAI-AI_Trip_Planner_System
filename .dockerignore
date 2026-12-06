@@ -10,3 +10,4 @@ checkpoints.sqlite*
 test_checkpoints.sqlite*
 monitoring/ops.sqlite*
 rag/chroma_db
+observability/traces.sqlite*

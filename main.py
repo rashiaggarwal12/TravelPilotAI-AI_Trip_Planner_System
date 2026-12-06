@@ -21,6 +21,8 @@ from models.verification import VerificationSummary
 from routers.eval_routes import router as eval_router
 from routers.ml_routes import router as ml_router
 from routers.trip_routes import router as trip_router
+from routers.trace_routes import router as trace_router
+from observability.tracing import TraceRecorder, save_trace
 from models.trip_ops import CreateTripRequest
 from monitoring import service as ops_service
 from monitoring.scheduler import monitor_loop
@@ -106,6 +108,7 @@ app.add_middleware(
 app.include_router(ml_router)
 app.include_router(eval_router)
 app.include_router(trip_router)
+app.include_router(trace_router)
 
 # ---------------------------------------------------------
 # Request / Response Models
@@ -131,6 +134,7 @@ class QueryResponse(BaseModel):
     data: TravelResponse
     verification: Optional[VerificationSummary] = None
     trip_id: Optional[str] = None
+    trace_id: Optional[int] = None
 
 
 # ---------------------------------------------------------
@@ -163,9 +167,15 @@ async def query_travel_agent(query: QueryRequest, request: Request):
         ]
     }
 
-    config = {"configurable": {"thread_id": thread_id}}
+    recorder = TraceRecorder(thread_id=thread_id)
+    config = {"configurable": {"thread_id": thread_id}, "callbacks": [recorder]}
 
-    result = await request.app.state.travel_agent.ainvoke(messages, config=config)
+    try:
+        result = await request.app.state.travel_agent.ainvoke(messages, config=config)
+    except Exception as e:
+        await _store_trace(recorder, error=e)
+        raise
+    trace_id = await _store_trace(recorder)
 
     structured_response = (
         result.get("structured_response") if isinstance(result, dict) else None
@@ -203,7 +213,23 @@ async def query_travel_agent(query: QueryRequest, request: Request):
         data=structured_response,
         verification=verification,
         trip_id=trip_id,
+        trace_id=trace_id,
     )
+
+
+async def _store_trace(recorder: "TraceRecorder", error: Optional[BaseException] = None) -> Optional[int]:
+    """Persist the run's trace; observability must never fail the request."""
+    try:
+        trace = recorder.finish(error)
+        trace_id = await asyncio.to_thread(save_trace, trace)
+        s = trace["summary"]
+        logger.info("Trace %s: %.1fs, %d LLM call(s), %d in / %d out tokens, %d tool call(s)",
+                    trace_id, trace["total_ms"] / 1000, s["llm_calls"], s["input_tokens"],
+                    s["output_tokens"], s["tool_calls"])
+        return trace_id
+    except Exception:
+        logger.exception("Could not store trace")
+        return None
 
 
 # ---------------------------------------------------------

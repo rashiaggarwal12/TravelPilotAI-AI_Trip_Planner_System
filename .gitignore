@@ -28,3 +28,6 @@ rag/chroma_db/
 
 # Travel-ops state (trips, alerts, proposals)
 monitoring/ops.sqlite*
+
+# Traces of /query runs
+observability/traces.sqlite*

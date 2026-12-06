@@ -142,4 +142,9 @@ def _clean_postgres_ops_tables():
         store.init_db()
         with store.get_connection() as conn:
             conn.execute("TRUNCATE trips, alerts, proposals, notifications RESTART IDENTITY")
+        from observability import tracing
+
+        tracing._init()
+        with store.get_connection() as conn:
+            conn.execute("TRUNCATE traces RESTART IDENTITY")
     yield

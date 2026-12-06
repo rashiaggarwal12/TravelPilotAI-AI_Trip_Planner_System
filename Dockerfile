@@ -24,7 +24,7 @@ RUN python -m rag.build_index
 
 RUN useradd --create-home --uid 1000 app \
     && mkdir -p /app/logs \
-    && chown -R app:app /app/logs /app/monitoring /app/rag/chroma_db \
+    && chown -R app:app /app/logs /app/monitoring /app/observability /app/rag/chroma_db \
     && chown app:app /app
 USER app
 
