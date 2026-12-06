@@ -1,0 +1,8 @@
+# Dark theme for the whole app, so Streamlit's own text colors match the
+# dark background instead of following the browser's light/dark setting.
+[theme]
+base = "dark"
+primaryColor = "#4F8BF9"
+backgroundColor = "#0E1117"
+secondaryBackgroundColor = "#161B22"
+textColor = "#FAFAFA"
