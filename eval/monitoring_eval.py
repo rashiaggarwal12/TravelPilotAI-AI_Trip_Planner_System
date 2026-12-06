@@ -30,6 +30,7 @@ it stopped; a rate-limit failure is deferred, never scored.
 """
 
 import argparse
+import csv
 import json
 import sqlite3
 import tempfile
@@ -49,6 +50,7 @@ from monitoring.triggers import NON_OUTDOOR_CATEGORIES, is_outdoor
 from utils.currency_backfill import COUNTRY_CURRENCIES, backfill_currency
 
 LABELS_PATH = Path(__file__).resolve().parent / "data" / "outdoor_stop_labels.json"
+HELDOUT_PATH = Path(__file__).resolve().parent / "data" / "heldout_labels.csv"
 TODAY = date(2027, 1, 1)
 START = TODAY + timedelta(days=3)
 
@@ -123,6 +125,57 @@ def eval_classifier(plans: Dict[int, TravelResponse], labels: Dict[str, bool]) -
         "keyword_classifier": _prf(**ours),
         "category_only_baseline": _prf(**base),
         "errors": misses,
+    }
+
+
+def _stop(plans, key):
+    pid, day, idx = (int(x) for x in key.split("."))
+    return next(d for d in plans[pid].itinerary if d.day == day).stops[idx]
+
+
+def eval_heldout(plans: Dict[int, TravelResponse], labels: Dict[str, bool]) -> Dict:
+    """Blind labels from a second person (eval/data/heldout_labels.csv,
+    made by eval.make_heldout_sheet). Reports agreement with the original
+    labels and the classifier scored on the held-out labels only; the rest
+    of the original labels form the tuning set."""
+    if not HELDOUT_PATH.exists():
+        return {"status": "no sheet; run python -m eval.make_heldout_sheet"}
+    with HELDOUT_PATH.open(encoding="utf-8") as f:
+        rows = [r for r in csv.DictReader(f) if r["outdoor"].strip().lower()[:1] in ("y", "n")]
+    if not rows:
+        return {"status": "sheet not labeled yet"}
+
+    theirs = {r["id"]: r["outdoor"].strip().lower().startswith("y") for r in rows}
+    both = [k for k in theirs if k in labels]
+    agree = sum(theirs[k] == labels[k] for k in both)
+    n = len(both)
+    p_o = agree / n
+    p_yes = (sum(theirs[k] for k in both) / n) * (sum(labels[k] for k in both) / n)
+    p_no = (1 - sum(theirs[k] for k in both) / n) * (1 - sum(labels[k] for k in both) / n)
+    kappa = (p_o - (p_yes + p_no)) / (1 - (p_yes + p_no)) if p_yes + p_no < 1 else None
+
+    def score(keys, truth):
+        c = {"tp": 0, "fp": 0, "fn": 0}
+        for k in keys:
+            pred = is_outdoor(_stop(plans, k))
+            if pred and truth[k]:
+                c["tp"] += 1
+            elif pred:
+                c["fp"] += 1
+            elif truth[k]:
+                c["fn"] += 1
+        return _prf(**c)
+
+    tuning = [k for k in labels if k not in theirs]
+    return {
+        "n_heldout_labeled": len(theirs),
+        "agreement_with_original_labels_pct": round(100 * p_o, 1),
+        "cohens_kappa": round(kappa, 3) if kappa is not None else None,
+        "disagreements": [f"{k}: {_stop(plans, k).title} @ {_stop(plans, k).location} "
+                          f"(original={labels[k]}, heldout={theirs[k]})" for k in both if theirs[k] != labels[k]],
+        "classifier_on_heldout": score(list(theirs), theirs),
+        "classifier_on_tuning_set": score(tuning, labels),
+        "n_tuning": len(tuning),
     }
 
 
@@ -404,6 +457,7 @@ def main():
             summary = {
                 "n_plans": len(plans),
                 "classifier": eval_classifier(plans, labels),
+                "heldout": eval_heldout(plans, labels),
                 "weather": eval_weather(plans, labels),
                 "currency": eval_currency(plans),
             }
