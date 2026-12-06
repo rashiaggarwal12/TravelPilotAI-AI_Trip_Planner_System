@@ -95,3 +95,94 @@ def test_currency_reprice_matches_alert_when_line_items_do_not_sum_to_total():
 
     draft = currency_reprice(trip, alert)
     assert draft.plan.budget.total_usd == pytest.approx(alert.evidence["repriced_total_usd"], abs=0.01)
+
+
+def _mixed_days_plan():
+    """Every day has outdoor stops (no whole-day swap possible); day 2
+    also has indoor stops in compatible slots."""
+    from models.travel_response import DayPlan, Stop
+    from tests.conftest import make_travel_response
+
+    def st(t, d, title, loc, cat, cost=10):
+        return Stop(start_time=t, duration_minutes=d, title=title, location=loc, category=cat, cost_usd=cost)
+
+    plan = make_travel_response()
+    plan.trip_summary.duration_days = 2
+    plan.itinerary = [
+        DayPlan(day=1, theme="Coast", estimated_cost_usd=100, stops=[
+            st("09:00", 120, "Fort walk", "Fort Aguada", "sightseeing", 5),
+            st("12:00", 60, "Lunch", "Cafe", "meal", 15),
+            st("14:00", 120, "Kayaking", "Palolem Beach", "activity", 30),
+            st("19:00", 90, "Dinner", "Shack", "meal", 20),
+        ]),
+        DayPlan(day=2, theme="Panaji", estimated_cost_usd=100, stops=[
+            st("09:30", 120, "Goa State Museum", "Goa State Museum", "sightseeing", 2),
+            st("12:00", 60, "Lunch", "Ritz Classic", "meal", 15),
+            st("14:00", 150, "Spice market and spa", "Indoor spa", "activity", 40),
+            st("17:30", 90, "Sunset walk", "Miramar Beach", "sightseeing", 0),
+            st("19:30", 90, "Dinner", "Fishermans Wharf", "meal", 25),
+        ]),
+    ]
+    return plan
+
+
+def test_stop_exchange_moves_each_outdoor_stop_to_a_dry_day():
+    from monitoring.replanner import weather_stop_exchange
+
+    trip = make_trip(plan=_mixed_days_plan())
+    fc = forecast(days=2, overrides={1: rainy(START)})
+    alert = to_alert(trip, detect_weather(trip, fc, TODAY)[0])
+    assert draft_proposal(trip, alert, TODAY, fc, allow_llm=False).summary.startswith("Move")
+
+    draft = weather_stop_exchange(trip, alert, fc, TODAY)
+    day1, day2 = draft.plan.itinerary
+    assert {s.title for s in day1.stops} == {"Goa State Museum", "Lunch", "Spice market and spa", "Dinner"}
+    assert {"Fort walk", "Kayaking", "Sunset walk"} <= {s.title for s in day2.stops}
+    # Moved stops take the slot they replace; everything else keeps its time.
+    assert next(s for s in day2.stops if s.title == "Fort walk").start_time == "09:30"
+    assert next(s for s in day1.stops if s.title == "Goa State Museum").start_time == "09:00"
+    # Day costs follow the stops; the trip total is unchanged.
+    assert day1.estimated_cost_usd + day2.estimated_cost_usd == 200
+    assert day1.estimated_cost_usd == 100 - (5 + 30) + (2 + 40)
+
+    check = check_proposal(trip, alert, draft.plan, TODAY, forecast=fc)
+    assert check.resolves_alert and check.new_error_checks == []
+
+
+def test_stop_exchange_refuses_slots_that_would_overlap():
+    from monitoring.replanner import weather_stop_exchange
+
+    plan = _mixed_days_plan()
+    plan.itinerary[0].stops[2].duration_minutes = 300  # 5h kayak can't fit the 2.5h spa slot before 17:30
+    trip = make_trip(plan=plan)
+    fc = forecast(days=2, overrides={1: rainy(START)})
+    alert = to_alert(trip, detect_weather(trip, fc, TODAY)[0])
+    assert weather_stop_exchange(trip, alert, fc, TODAY) is None
+
+
+def test_evening_outdoor_stops_only_move_to_evening_slots():
+    from models.travel_response import Stop
+    from monitoring.replanner import weather_stop_exchange
+
+    plan = _mixed_days_plan()
+    plan.itinerary[0].stops.append(Stop(start_time="21:00", duration_minutes=60, title="Night beach walk",
+                                        location="Baga Beach", category="sightseeing"))
+    trip = make_trip(plan=plan)
+    fc = forecast(days=2, overrides={1: rainy(START)})
+    alert = to_alert(trip, detect_weather(trip, fc, TODAY)[0])
+    # Day 2's only indoor slots start at 09:30 and 14:00, so there is no evening slot for it.
+    assert weather_stop_exchange(trip, alert, fc, TODAY) is None
+
+
+def test_stop_exchange_keeps_trip_wide_day_cost_sum_when_a_day_lists_zero():
+    from monitoring.replanner import weather_stop_exchange
+
+    plan = _mixed_days_plan()
+    plan.itinerary[0].estimated_cost_usd = 0.0  # inconsistent plan: paid stops on a $0 day
+    trip = make_trip(plan=plan)
+    fc = forecast(days=2, overrides={1: rainy(START)})
+    alert = to_alert(trip, detect_weather(trip, fc, TODAY)[0])
+
+    draft = weather_stop_exchange(trip, alert, fc, TODAY)
+    assert sum(d.estimated_cost_usd for d in draft.plan.itinerary) == 100
+    assert all(d.estimated_cost_usd >= 0 for d in draft.plan.itinerary)

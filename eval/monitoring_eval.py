@@ -135,6 +135,8 @@ def eval_weather(plans: Dict[int, TravelResponse], labels: Dict[str, bool]) -> D
     incidents = alerts_raised = duplicate_alerts = escalations = cleared = 0
     proposals = passed = approved_resolved = approvals = 0
     tn = 0
+    by_strategy = {"day_swap": 0, "stop_exchange": 0}
+    failed_checks = []
 
     for pid, plan in plans.items():
         n = len(plan.itinerary)
@@ -169,6 +171,11 @@ def eval_weather(plans: Dict[int, TravelResponse], labels: Dict[str, bool]) -> D
                 proposals += 1
                 proposal = store.get_proposal(t1.proposals_created[0])
                 passed += int(proposal.check.passed)
+                by_strategy["day_swap" if proposal.summary.startswith("Swap") else "stop_exchange"] += 1
+                if not proposal.check.passed:
+                    failed_checks.append({"plan": pid, "day": day_plan.day, "summary": proposal.summary,
+                                          "resolves": proposal.check.resolves_alert,
+                                          "new_errors": proposal.check.new_error_checks})
 
                 # Approval branch: approve on a fresh copy, then replay
                 # the same rain. A real fix means no alert for that date.
@@ -194,6 +201,8 @@ def eval_weather(plans: Dict[int, TravelResponse], labels: Dict[str, bool]) -> D
         "cleared_when_forecast_improved_pct": pct(cleared, incidents),
         "code_only_proposal_coverage_pct": pct(proposals, incidents),
         "code_only_proposal_pass_rate_pct": pct(passed, proposals),
+        "code_only_proposals_by_strategy": by_strategy,
+        "failed_code_only_proposals": failed_checks,
         "llm_replans_needed": incidents - proposals,
         "approved_proposals_resolving_alert_pct": pct(approved_resolved, approvals),
     }
