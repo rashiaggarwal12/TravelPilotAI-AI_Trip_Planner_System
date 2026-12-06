@@ -127,3 +127,19 @@ async def app_with_lifespan():
     """
     async with main_module.app.router.lifespan_context(main_module.app):
         yield main_module.app
+
+
+@pytest.fixture(autouse=True)
+def _clean_postgres_ops_tables():
+    """With DATABASE_URL set (CI's Postgres job), every test starts from
+    empty ops tables; tests' tmp-path SQLite monkeypatching covers the
+    default backend."""
+    from utils import db
+
+    if db.is_postgres():
+        from monitoring import store
+
+        store.init_db()
+        with store.get_connection() as conn:
+            conn.execute("TRUNCATE trips, alerts, proposals, notifications RESTART IDENTITY")
+    yield

@@ -1,12 +1,11 @@
-"""SQLite persistence for trips, alerts, proposals and notifications.
+"""Persistence for trips, alerts, proposals and notifications.
 
-Same zero-infra choice as eval/storage.py; each record is stored as its
-pydantic JSON plus the few columns that are queried on. Moves to Postgres
-with the rest of the storage in the infra step.
+Postgres when DATABASE_URL is set, else a local SQLite file (utils/db.py).
+Each record is stored as its pydantic JSON plus the few columns that are
+queried on.
 """
 
 import json
-import sqlite3
 import uuid
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -14,6 +13,7 @@ from pathlib import Path
 from typing import List, Optional
 
 from models.trip_ops import Alert, Notification, Proposal, Trip
+from utils import db
 
 DB_PATH = Path(__file__).resolve().parent / "ops.sqlite"
 
@@ -28,16 +28,18 @@ def new_id() -> str:
 
 @contextmanager
 def get_connection():
-    conn = sqlite3.connect(DB_PATH)
-    conn.row_factory = sqlite3.Row
-    try:
+    with db.connect(DB_PATH) as conn:
         yield conn
-        conn.commit()
-    finally:
-        conn.close()
+
+
+_initialized = set()
 
 
 def init_db():
+    # DDL once per database per process, not on every call.
+    key = db.database_url() or str(DB_PATH)
+    if key in _initialized:
+        return
     with get_connection() as conn:
         conn.executescript("""
             CREATE TABLE IF NOT EXISTS trips (
@@ -63,7 +65,7 @@ def init_db():
             );
             CREATE INDEX IF NOT EXISTS idx_proposals_alert ON proposals(alert_id, status);
             CREATE TABLE IF NOT EXISTS notifications (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                id {serial_pk},
                 trip_id TEXT,
                 event TEXT NOT NULL,
                 message TEXT NOT NULL,
@@ -71,6 +73,7 @@ def init_db():
                 created_at TEXT NOT NULL
             );
         """)
+    _initialized.add(key)
 
 
 # -----------------------------
@@ -81,7 +84,9 @@ def save_trip(trip: Trip) -> Trip:
     init_db()
     with get_connection() as conn:
         conn.execute(
-            "INSERT OR REPLACE INTO trips (id, status, start_date, data_json) VALUES (?, ?, ?, ?)",
+            "INSERT INTO trips (id, status, start_date, data_json) VALUES (?, ?, ?, ?) "
+            "ON CONFLICT (id) DO UPDATE SET status = excluded.status, start_date = excluded.start_date, "
+            "data_json = excluded.data_json",
             (trip.id, trip.status, trip.start_date.isoformat(), trip.model_dump_json()),
         )
     return trip
@@ -114,7 +119,8 @@ def save_alert(alert: Alert) -> Alert:
     init_db()
     with get_connection() as conn:
         conn.execute(
-            "INSERT OR REPLACE INTO alerts (id, trip_id, fingerprint, status, data_json) VALUES (?, ?, ?, ?, ?)",
+            "INSERT INTO alerts (id, trip_id, fingerprint, status, data_json) VALUES (?, ?, ?, ?, ?) "
+            "ON CONFLICT (id) DO UPDATE SET status = excluded.status, data_json = excluded.data_json",
             (alert.id, alert.trip_id, alert.fingerprint, alert.status, alert.model_dump_json()),
         )
     return alert
@@ -150,7 +156,8 @@ def save_proposal(proposal: Proposal) -> Proposal:
     init_db()
     with get_connection() as conn:
         conn.execute(
-            "INSERT OR REPLACE INTO proposals (id, trip_id, alert_id, status, data_json) VALUES (?, ?, ?, ?, ?)",
+            "INSERT INTO proposals (id, trip_id, alert_id, status, data_json) VALUES (?, ?, ?, ?, ?) "
+            "ON CONFLICT (id) DO UPDATE SET status = excluded.status, data_json = excluded.data_json",
             (proposal.id, proposal.trip_id, proposal.alert_id, proposal.status, proposal.model_dump_json()),
         )
     return proposal
@@ -187,11 +194,11 @@ def add_notification(event: str, message: str, trip_id: Optional[str] = None, pa
     created_at = now_iso()
     payload = payload or {}
     with get_connection() as conn:
-        cursor = conn.execute(
-            "INSERT INTO notifications (trip_id, event, message, payload_json, created_at) VALUES (?, ?, ?, ?, ?)",
+        notification_id = conn.execute(
+            "INSERT INTO notifications (trip_id, event, message, payload_json, created_at) "
+            "VALUES (?, ?, ?, ?, ?) RETURNING id",
             (trip_id, event, message, json.dumps(payload, default=str), created_at),
-        )
-        notification_id = cursor.lastrowid
+        ).fetchone()["id"]
     return Notification(
         id=notification_id, trip_id=trip_id, event=event, message=message, payload=payload, created_at=created_at
     )

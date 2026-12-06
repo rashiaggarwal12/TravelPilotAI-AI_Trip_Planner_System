@@ -1,5 +1,6 @@
 import asyncio
 import os
+import sys
 import uuid
 from datetime import date
 from contextlib import asynccontextmanager
@@ -24,23 +25,45 @@ from models.trip_ops import CreateTripRequest
 from monitoring import service as ops_service
 from monitoring.scheduler import monitor_loop
 from monitoring.signals import LiveFxProvider
+from utils import db
 from utils.currency_backfill import backfill_currency
 
 load_dotenv()
 
 logger = get_logger(__name__)
 
-# SqliteSaver for Phase 2 (multi-turn memory, zero infra). Swaps to a
-# Postgres-backed checkpointer in Phase 3 once Docker Compose is in place.
+# Conversation memory (LangGraph checkpointer): Postgres when DATABASE_URL
+# is set, else a local SQLite file.
 CHECKPOINT_DB_PATH = "checkpoints.sqlite"
 
 
 @asynccontextmanager
+async def open_checkpointer():
+    url = db.database_url()
+    # psycopg's async driver needs a selector event loop, which Windows'
+    # default (Proactor) loop isn't; the Docker/Linux deployment is
+    # unaffected. Locally on Windows, fall back to SQLite.
+    if url and sys.platform != "win32":
+        from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
+
+        async with AsyncPostgresSaver.from_conn_string(url) as saver:
+            await saver.setup()
+            logger.info("Checkpointer: Postgres")
+            yield saver
+        return
+    if url:
+        logger.warning("DATABASE_URL is set, but the async Postgres checkpointer is unsupported on Windows; "
+                       "using SQLite at %s for conversation memory.", CHECKPOINT_DB_PATH)
+    async with AsyncSqliteSaver.from_conn_string(CHECKPOINT_DB_PATH) as saver:
+        logger.info("Checkpointer: SQLite at %s", CHECKPOINT_DB_PATH)
+        yield saver
+
+
+@asynccontextmanager
 async def lifespan(app: FastAPI):
-    async with AsyncSqliteSaver.from_conn_string(CHECKPOINT_DB_PATH) as checkpointer:
+    async with open_checkpointer() as checkpointer:
         graph_builder = MultiAgentGraphBuilder(model_provider="groq")
         app.state.travel_agent = graph_builder(checkpointer=checkpointer)
-        logger.info("Multi-agent graph compiled with SQLite checkpointer at %s", CHECKPOINT_DB_PATH)
 
         monitor_task = None
         ops_cfg = ops_service.monitoring_config()

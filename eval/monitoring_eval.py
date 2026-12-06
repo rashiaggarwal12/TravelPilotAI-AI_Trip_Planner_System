@@ -32,6 +32,7 @@ it stopped; a rate-limit failure is deferred, never scored.
 import argparse
 import csv
 import json
+import os
 import sqlite3
 import tempfile
 import time
@@ -450,6 +451,9 @@ def main():
     plans = load_plans()
     labels = json.loads(LABELS_PATH.read_text(encoding="utf-8"))["labels"]
 
+    # Replay trips go to a throwaway SQLite file, never to the app's
+    # database, even when DATABASE_URL points at Postgres.
+    database_url = os.environ.pop("DATABASE_URL", None)
     with tempfile.TemporaryDirectory() as tmp:
         original = store.DB_PATH
         store.DB_PATH = Path(tmp) / "ops_replay.sqlite"
@@ -465,6 +469,8 @@ def main():
                 summary["llm_replans"] = eval_llm(plans, args.max_items)
         finally:
             store.DB_PATH = original
+            if database_url is not None:
+                os.environ["DATABASE_URL"] = database_url
 
     save_eval_run("monitoring", summary)
     printable = {**summary, "classifier": {k: v for k, v in summary["classifier"].items() if k != "errors"}}
