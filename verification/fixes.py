@@ -9,7 +9,71 @@ a missing day) is left for the LLM repair step.
 from typing import List, Optional, Tuple
 
 from models.travel_response import BUDGET_CATEGORIES, TravelResponse
-from verification.checks import BUDGET_SUM_TOLERANCE, _rel_diff, to_minutes
+from verification.checks import (
+    BUDGET_SUM_TOLERANCE,
+    DEFAULT_TRAVEL_BUFFER_MIN,
+    LATEST_END_MIN,
+    _rel_diff,
+    to_minutes,
+)
+
+# A stop may give up at most this share of its time to travel, and never
+# drop below MIN_STOP_MINUTES; otherwise the rest of the day moves later.
+MAX_TRIM_SHARE = 0.25
+MIN_STOP_MINUTES = 30
+LAST_START_MIN = 23 * 60 + 59       # start times are same-day HH:MM
+
+
+def _hhmm(minutes: int) -> str:
+    return f"{minutes // 60:02d}:{minutes % 60:02d}"
+
+
+def add_travel_buffers(
+    plan: TravelResponse, buffer_minutes: int = DEFAULT_TRAVEL_BUFFER_MIN
+) -> Tuple[TravelResponse, List[str]]:
+    """Leave `buffer_minutes` between consecutive stops at different places.
+
+    For each gap that is too short (but not an overlap, which needs
+    judgment), first shorten the earlier stop a little; if it can't spare
+    the time, push the rest of the day later, as long as nothing then runs
+    past the day's end. Days whose times don't parse or aren't in order are
+    left alone. Returns (fixed copy of plan, human-readable fixes)."""
+    plan = plan.model_copy(deep=True)
+    fixes: List[str] = []
+
+    for day in plan.itinerary:
+        stops = day.stops
+        starts = [to_minutes(s.start_time) for s in stops]
+        if None in starts or starts != sorted(starts):
+            continue
+        for k in range(1, len(stops)):
+            a, b = stops[k - 1], stops[k]
+            if "transit" in (a.category, b.category) or a.location.strip().lower() == b.location.strip().lower():
+                continue
+            gap = to_minutes(b.start_time) - (to_minutes(a.start_time) + a.duration_minutes)
+            if gap < 0 or gap >= buffer_minutes:
+                continue
+            short = buffer_minutes - gap
+
+            if a.duration_minutes - short >= MIN_STOP_MINUTES and short <= a.duration_minutes * MAX_TRIM_SHARE:
+                a.duration_minutes -= short
+                fixes.append(f"Day {day.day}: shortened '{a.title}' by {short} min to leave travel time "
+                             f"before '{b.title}'.")
+                continue
+
+            later = stops[k:]
+            fits = all(
+                to_minutes(s.start_time) + short <= LAST_START_MIN
+                and to_minutes(s.start_time) + short + s.duration_minutes <= LATEST_END_MIN
+                for s in later
+            )
+            if fits:
+                for s in later:
+                    s.start_time = _hhmm(to_minutes(s.start_time) + short)
+                fixes.append(f"Day {day.day}: moved '{b.title}' and later stops {short} min later "
+                             f"to leave travel time after '{a.title}'.")
+
+    return plan, fixes
 
 
 def apply_deterministic_fixes(

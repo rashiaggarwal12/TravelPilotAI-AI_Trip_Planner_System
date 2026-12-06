@@ -24,7 +24,7 @@ from prompt_library.formatter_prompts import REPAIR_PROMPT
 from utils.api_retry import retry_api_call
 from utils.config_loader import load_config
 from verification.checks import VerificationContext
-from verification.fixes import apply_deterministic_fixes
+from verification.fixes import add_travel_buffers, apply_deterministic_fixes
 from utils.structured_recovery import invoke_structured
 from verification.patch import PlanPatch, apply_patch, plan_excerpt, repair_scope
 from verification.verifier import predict_total_for_plan, verify
@@ -104,11 +104,27 @@ class VerificationLoop:
 
     def verify_node(self, state: VerifiedPlanState):
         plan = state["structured_response"]
-        report = verify(plan, self._context(plan))
+        ctx = self._context(plan)
+        report = verify(plan, ctx)
+        update = {}
+
+        # Missing travel time is a warning, so it never triggers a repair
+        # round; close those gaps in code here, keeping the result only if
+        # it adds no errors. With a routing service plugged in, infeasible
+        # transfers are errors and go through repair instead.
+        if ctx.travel_minutes is None and any(v.check == "schedule.travel_buffer" for v in report.warnings):
+            buffered, notes = add_travel_buffers(plan)
+            if notes:
+                buffered_report = verify(buffered, ctx)
+                if len(buffered_report.errors) <= len(report.errors):
+                    logger.info("Added travel buffers: %s", "; ".join(notes))
+                    plan, report = buffered, buffered_report
+                    update["structured_response"] = plan
+
         history = list(state.get("verification_history") or [])
         history.append(_round(len(history), state.get("repair_stage") or "initial", report))
 
-        update = {"verification": report, "verification_history": history}
+        update.update({"verification": report, "verification_history": history})
 
         best = state.get("best_verification")
         if best is None or len(report.errors) < len(best.errors):
