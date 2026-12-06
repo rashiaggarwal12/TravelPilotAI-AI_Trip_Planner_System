@@ -31,3 +31,16 @@ Rules:
 Current plan sections (JSON):
 {plan_json}
 """
+
+
+WEATHER_REPLAN_FEEDBACK = """
+
+Your previous patch was checked automatically and rejected:
+{problems}
+
+Your previous patch's days (JSON):
+{previous}
+
+Return a corrected patch that fixes every problem above, following the
+same rules.
+"""

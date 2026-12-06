@@ -20,17 +20,26 @@ rules:
    the re-pricing proposal pass rate.
 
     python -m eval.monitoring_eval
+
+With --llm it also sends every incident that got no code-only proposal
+through the real LLM re-planner (Groq) and scores those proposals with
+the same gate. Results are stored per incident, so the run resumes where
+it stopped; a rate-limit failure is deferred, never scored.
+
+    python -m eval.monitoring_eval --llm
 """
 
+import argparse
 import json
 import sqlite3
 import tempfile
+import time
 from datetime import date, timedelta
 from pathlib import Path
 from typing import Dict, List
 
 from eval.storage import DB_PATH as EVAL_DB_PATH
-from eval.storage import save_eval_run
+from eval.storage import get_connection, save_eval_run
 from models.travel_response import TravelResponse
 from models.trip_ops import DailyWeather, FxQuote, MonitorRunResult, Trip
 from monitoring import service, store
@@ -249,7 +258,142 @@ def eval_currency(plans: Dict[int, TravelResponse]) -> Dict:
     }
 
 
+# -----------------------------
+# 6. Live LLM re-plans (--llm)
+# -----------------------------
+
+def _is_rate_limit(exc: BaseException) -> bool:
+    while exc is not None:
+        text = str(exc).lower()
+        if "429" in text or "rate limit" in text or "rate_limit" in text:
+            return True
+        exc = exc.__cause__
+    return False
+
+
+def _init_llm_table():
+    with get_connection() as conn:
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS monitoring_llm_items (
+                plan_id INTEGER NOT NULL,
+                day INTEGER NOT NULL,
+                hard_failure INTEGER NOT NULL,
+                result_json TEXT NOT NULL,
+                completed_at TEXT NOT NULL,
+                PRIMARY KEY (plan_id, day)
+            )
+        """)
+
+
+def llm_incidents(plans: Dict[int, TravelResponse]) -> List:
+    """(plan id, day) for rain incidents the code-only strategies can't fix."""
+    out = []
+    for pid, plan in plans.items():
+        for day_plan in plan.itinerary:
+            trip = _fresh_trip(plan)
+            t1 = _tick(trip, _forecast(len(plan.itinerary), day_plan.day, "rain"))
+            if t1.alerts_created and not t1.proposals_created:
+                out.append((pid, day_plan.day))
+    return out
+
+
+class _RecordingLLM:
+    """Wraps the structured repair model to capture what was sent."""
+
+    def __init__(self, inner):
+        self.inner, self.prompts = inner, []
+
+    def invoke(self, prompt):
+        self.prompts.append(prompt)
+        return self.inner.invoke(prompt)
+
+
+def eval_llm(plans: Dict[int, TravelResponse], max_items=None) -> Dict:
+    from agent.synthesis_budget import count_tokens, schema_tokens
+    from verification.patch import PlanPatch
+
+    _init_llm_table()
+    incidents = llm_incidents(plans)
+    with get_connection() as conn:
+        done = {(r["plan_id"], r["day"]) for r in conn.execute("SELECT plan_id, day FROM monitoring_llm_items")}
+    pending = [i for i in incidents if i not in done][:max_items]
+
+    llm = None
+    deferred = 0
+    for pid, day in pending:
+        plan = plans[pid]
+        trip = _fresh_trip(plan)
+        fc = _forecast(len(plan.itinerary), day, "rain")
+        t1 = _tick(trip, fc)
+        alert = store.get_alert(t1.alerts_created[0])
+
+        if llm is None:
+            llm = _RecordingLLM(service.default_llm_factory())
+        llm.prompts.clear()
+        started = time.time()
+        try:
+            proposal = service.build_proposal(store.get_trip(trip.id), alert, TODAY, fc, allow_llm=True,
+                                              llm_factory=lambda: llm)
+            result = {
+                "passed": proposal.check.passed,
+                "resolves_alert": proposal.check.resolves_alert,
+                "new_error_checks": proposal.check.new_error_checks,
+                "errors_before": proposal.check.verification_errors_before,
+                "errors_after": proposal.check.verification_errors_after,
+                "changes": proposal.changes,
+            }
+            hard = False
+        except Exception as e:
+            if _is_rate_limit(e):
+                print(f"Deferring plan {pid} day {day}: rate limited ({str(e)[:120]})")
+                deferred += 1
+                break  # quota spent: stop, resume another day
+            result, hard = {"error": str(e)[:300]}, True
+
+        result["latency_s"] = round(time.time() - started, 1)
+        if llm.prompts:
+            result["prompt_tokens"] = count_tokens(llm.prompts[-1]) + schema_tokens(PlanPatch)
+        with get_connection() as conn:
+            conn.execute(
+                "INSERT OR REPLACE INTO monitoring_llm_items VALUES (?, ?, ?, ?, ?)",
+                (pid, day, int(hard), json.dumps(result), store.now_iso()),
+            )
+        print(f"plan {pid} day {day}: " + ("HARD FAILURE " + result["error"][:100] if hard else
+              f"passed={result['passed']} resolves={result['resolves_alert']} new={result['new_error_checks']}"))
+
+    with get_connection() as conn:
+        rows = [(r["hard_failure"], json.loads(r["result_json"]))
+                for r in conn.execute("SELECT hard_failure, result_json FROM monitoring_llm_items")]
+    scored = [r for hard, r in rows if not hard]
+    pct = lambda a, b: round(100 * a / b, 1) if b else None  # noqa: E731
+    new_errors: Dict[str, int] = {}
+    for r in scored:
+        for c in r["new_error_checks"]:
+            new_errors[c] = new_errors.get(c, 0) + 1
+    tokens = [r["prompt_tokens"] for _, r in rows if "prompt_tokens" in r]
+    return {
+        "n_incidents": len(incidents),
+        "n_completed": len(rows),
+        "n_pending": len(incidents) - len(rows),
+        "deferred_this_run": deferred,
+        "hard_failures": sum(hard for hard, _ in rows),
+        "pass_rate_pct": pct(sum(r["passed"] for r in scored), len(rows)),
+        "resolves_alert_pct": pct(sum(r["resolves_alert"] for r in scored), len(rows)),
+        "new_error_frequency": new_errors,
+        "corrected_after_feedback": sum(any("Corrected after automated review" in c for c in r["changes"])
+                                        for r in scored),
+        "mean_prompt_tokens": round(sum(tokens) / len(tokens)) if tokens else None,
+        "max_prompt_tokens": max(tokens) if tokens else None,
+        "mean_latency_s": round(sum(r["latency_s"] for _, r in rows) / len(rows), 1) if rows else None,
+    }
+
+
 def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--llm", action="store_true", help="also score live LLM re-plans (uses Groq quota)")
+    parser.add_argument("--max-items", type=int, default=None)
+    args = parser.parse_args()
+
     plans = load_plans()
     labels = json.loads(LABELS_PATH.read_text(encoding="utf-8"))["labels"]
 
@@ -263,6 +407,8 @@ def main():
                 "weather": eval_weather(plans, labels),
                 "currency": eval_currency(plans),
             }
+            if args.llm:
+                summary["llm_replans"] = eval_llm(plans, args.max_items)
         finally:
             store.DB_PATH = original
 

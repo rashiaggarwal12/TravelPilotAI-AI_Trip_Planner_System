@@ -186,3 +186,27 @@ def test_stop_exchange_keeps_trip_wide_day_cost_sum_when_a_day_lists_zero():
     draft = weather_stop_exchange(trip, alert, fc, TODAY)
     assert sum(d.estimated_cost_usd for d in draft.plan.itinerary) == 100
     assert all(d.estimated_cost_usd >= 0 for d in draft.plan.itinerary)
+
+
+def test_llm_replan_retries_with_feedback_and_keeps_the_better_attempt():
+    trip = make_trip()
+    fc = forecast(overrides={1: rainy(START), 3: rainy(START + timedelta(days=2))})
+    alert = to_alert(trip, detect_weather(trip, fc, TODAY)[0])
+
+    still_outdoor = trip.plan.itinerary[0].model_copy(deep=True)       # unchanged day 1: beach, fort...
+    indoor = trip.plan.itinerary[2].model_copy(deep=True)
+    indoor.day = 1
+    prompts = []
+
+    class FakeLLM:
+        def invoke(self, prompt):
+            prompts.append(prompt)
+            return PlanPatch(days=[still_outdoor if len(prompts) == 1 else indoor])
+
+    draft = draft_proposal(trip, alert, TODAY, fc, llm_factory=FakeLLM, allow_llm=True)
+
+    assert len(prompts) == 2
+    assert "still has an outdoor stop" in prompts[1] and "Fort Aguada" in prompts[1]
+    assert draft.plan.itinerary[0].theme == "Museums and spa"
+    assert any("attempt 2" in c for c in draft.changes)
+    assert check_proposal(trip, alert, draft.plan, TODAY, forecast=fc).passed

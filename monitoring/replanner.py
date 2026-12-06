@@ -14,6 +14,7 @@ that raised the alert, so a proposal is marked passed only if it adds no
 verification errors and the disruption is actually gone.
 """
 
+import json
 from dataclasses import dataclass, field
 from datetime import date
 from typing import Callable, Dict, List, Optional
@@ -21,7 +22,7 @@ from typing import Callable, Dict, List, Optional
 from logger.logging import get_logger
 from models.travel_response import TravelResponse
 from models.trip_ops import Alert, DailyWeather, FxQuote, ProposalCheck, Trip
-from prompt_library.ops_prompts import WEATHER_REPLAN_PROMPT
+from prompt_library.ops_prompts import WEATHER_REPLAN_FEEDBACK, WEATHER_REPLAN_PROMPT
 from utils.structured_recovery import invoke_structured
 from verification.checks import LATEST_END_MIN, MAX_ACTIVE_MINUTES_PER_DAY, VerificationContext, to_minutes
 from verification.patch import PlanPatch, RepairScope, apply_patch, plan_excerpt
@@ -227,8 +228,27 @@ def _forecast_lines(trip: Trip, forecast: List[DailyWeather], thresholds: Dict) 
     return "\n".join(lines)
 
 
+def _llm_problems(trip: Trip, target: int, proposed: TravelResponse) -> List[str]:
+    """Why a proposed re-plan would fail the gate, phrased for the model."""
+    problems = []
+    day = next((d for d in proposed.itinerary if d.day == target), None)
+    if day is not None:
+        for s in day.stops:
+            if is_outdoor(s):
+                problems.append(f"Day {target} still has an outdoor stop: '{s.title}' at {s.location}. "
+                                f"Move it to a good-weather day or replace it with an indoor one.")
+    before = verify(trip.plan, VerificationContext(predicted_total_usd=predict_total_for_plan(trip.plan)))
+    after = verify(proposed, VerificationContext(predicted_total_usd=predict_total_for_plan(proposed)))
+    before_checks = {v.check for v in before.errors}
+    problems += [v.message for v in after.errors if v.check not in before_checks]
+    return problems
+
+
 def weather_llm_patch(trip: Trip, alert: Alert, forecast: List[DailyWeather], today: date,
-                      llm, thresholds: Optional[Dict] = None) -> Draft:
+                      llm, thresholds: Optional[Dict] = None, max_attempts: int = 2) -> Draft:
+    """LLM re-plan with one round of feedback: a patch that leaves outdoor
+    stops on the disrupted day or adds verification errors is sent back
+    with exactly those problems, and the attempt with fewer problems wins."""
     t = {**DEFAULT_THRESHOLDS, **(thresholds or {})}
     target = alert.affected_days[0]
     safe = _safe_days(trip, forecast, today, t, exclude=target)
@@ -244,14 +264,31 @@ def weather_llm_patch(trip: Trip, alert: Alert, forecast: List[DailyWeather], to
         forecast=_forecast_lines(trip, forecast, t),
         plan_json=plan_excerpt(trip.plan, scope),
     )
-    patch = invoke_structured(llm, prompt, PlanPatch)
+
+    best = None  # (problem count, attempt, patch, plan)
+    attempt_prompt = prompt
+    for attempt in range(1, max_attempts + 1):
+        patch = invoke_structured(llm, attempt_prompt, PlanPatch)
+        proposed = apply_patch(trip.plan, patch)
+        problems = _llm_problems(trip, target, proposed)
+        if best is None or len(problems) < best[0]:
+            best = (len(problems), attempt, patch, proposed)
+        if not problems:
+            break
+        logger.info("LLM re-plan attempt %d rejected: %s", attempt, "; ".join(problems)[:300])
+        previous = json.dumps([d.model_dump() for d in (patch.days or [])], separators=(",", ":"), ensure_ascii=False)
+        attempt_prompt = prompt + WEATHER_REPLAN_FEEDBACK.format(
+            problems="\n".join(f"- {p}" for p in problems), previous=previous)
+
+    _, attempt, patch, proposed = best
     changed = sorted(d.day for d in (patch.days or []))
     return Draft(
         strategy="llm",
         summary=f"Re-plan day {target} around the forecast" + (
             f" (changes days {', '.join(map(str, changed))})." if changed else "."),
-        plan=apply_patch(trip.plan, patch),
-        changes=[f"Day {n} re-planned." for n in changed],
+        plan=proposed,
+        changes=[f"Day {n} re-planned." for n in changed]
+        + ([f"Corrected after automated review (attempt {attempt})."] if attempt > 1 else []),
     )
 
 
