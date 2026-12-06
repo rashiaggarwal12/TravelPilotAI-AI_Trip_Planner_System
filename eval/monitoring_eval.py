@@ -442,12 +442,7 @@ def eval_llm(plans: Dict[int, TravelResponse], max_items=None) -> Dict:
     }
 
 
-def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--llm", action="store_true", help="also score live LLM re-plans (uses Groq quota)")
-    parser.add_argument("--max-items", type=int, default=None)
-    args = parser.parse_args()
-
+def compute_summary(llm: bool = False, max_items=None) -> Dict:
     plans = load_plans()
     labels = json.loads(LABELS_PATH.read_text(encoding="utf-8"))["labels"]
 
@@ -465,13 +460,22 @@ def main():
                 "weather": eval_weather(plans, labels),
                 "currency": eval_currency(plans),
             }
-            if args.llm:
-                summary["llm_replans"] = eval_llm(plans, args.max_items)
+            if llm:
+                summary["llm_replans"] = eval_llm(plans, max_items)
         finally:
             store.DB_PATH = original
             if database_url is not None:
                 os.environ["DATABASE_URL"] = database_url
+    return summary
 
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--llm", action="store_true", help="also score live LLM re-plans (uses Groq quota)")
+    parser.add_argument("--max-items", type=int, default=None)
+    args = parser.parse_args()
+
+    summary = compute_summary(llm=args.llm, max_items=args.max_items)
     save_eval_run("monitoring", summary)
     printable = {**summary, "classifier": {k: v for k, v in summary["classifier"].items() if k != "errors"}}
     print(json.dumps(printable, indent=2))

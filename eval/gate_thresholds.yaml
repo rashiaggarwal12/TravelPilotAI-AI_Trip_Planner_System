@@ -1,0 +1,28 @@
+# CI eval gate (python -m eval.gate). Every metric here is computed offline
+# (no LLM, no network) and must stay within its bound. Values sit at or
+# just below the measured baseline; change one only on purpose, in a
+# reviewed commit that says why.
+#
+# metric path (dotted, into the eval summaries) -> {min: x} and/or {max: x}
+
+monitoring:
+  classifier.keyword_classifier.precision: {min: 0.90}
+  classifier.keyword_classifier.recall: {min: 0.70}
+  weather.day_level_detection.precision: {min: 0.95}
+  weather.day_level_detection.recall: {min: 0.88}
+  weather.alerts_per_incident: {max: 1.0}
+  weather.duplicate_alerts: {max: 0}
+  weather.escalation_caught_pct: {min: 100}
+  weather.cleared_when_forecast_improved_pct: {min: 100}
+  weather.code_only_proposal_coverage_pct: {min: 80}
+  weather.code_only_proposal_pass_rate_pct: {min: 100}
+  weather.approved_proposals_resolving_alert_pct: {min: 100}
+  currency.decision_accuracy_pct: {min: 100}
+  currency.reprice_pass_rate_pct: {min: 100}
+  currency.plans_with_currency_after_backfill: {min: 18}
+
+# Stored final plans from the live verification eval, re-checked with the
+# current verifier: catches a check change that silently shifts scoring.
+stored_plans:
+  pass_rate_pct: {min: 68.4, max: 68.4}
+  mean_errors_per_plan: {min: 0.53, max: 0.53}
