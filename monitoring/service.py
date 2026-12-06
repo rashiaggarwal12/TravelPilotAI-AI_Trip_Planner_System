@@ -10,6 +10,7 @@ Nothing changes a saved plan except an approved proposal, and approval
 refuses a proposal drafted against an older plan version.
 """
 
+import os
 from datetime import date
 from typing import Callable, Dict, List, Optional
 
@@ -38,7 +39,16 @@ _SEVERITY_RANK = {"info": 0, "warning": 1, "critical": 2}
 
 
 def monitoring_config() -> Dict:
-    return load_config().get("monitoring", {}) or {}
+    """config.yaml's monitoring section; MONITORING_ENABLED (true/false)
+    overrides `enabled`, so a deployment can switch the background
+    monitor on without editing the file (docker-compose does)."""
+    cfg = dict(load_config().get("monitoring", {}) or {})
+    flag = os.getenv("MONITORING_ENABLED", "").strip().lower()
+    if flag in ("1", "true", "yes", "on"):
+        cfg["enabled"] = True
+    elif flag in ("0", "false", "no", "off"):
+        cfg["enabled"] = False
+    return cfg
 
 
 def default_llm_factory():

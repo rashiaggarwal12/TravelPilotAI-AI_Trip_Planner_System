@@ -1,0 +1,12 @@
+.git
+.venv
+.env
+.pytest_cache
+**/__pycache__
+logs
+research
+my_graph.png
+checkpoints.sqlite*
+test_checkpoints.sqlite*
+monitoring/ops.sqlite*
+rag/chroma_db

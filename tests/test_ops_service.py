@@ -156,3 +156,12 @@ def test_saving_a_trip_backfills_currency_so_fx_monitoring_works():
 
     result = run(weather(), rate=74)  # rupee strengthens 12%
     assert any(store.get_alert(a).kind == "currency" for a in result.alerts_created)
+
+
+def test_monitoring_enabled_env_overrides_config(monkeypatch):
+    monkeypatch.setenv("MONITORING_ENABLED", "true")
+    assert service.monitoring_config()["enabled"] is True
+    monkeypatch.setenv("MONITORING_ENABLED", "off")
+    assert service.monitoring_config()["enabled"] is False
+    monkeypatch.delenv("MONITORING_ENABLED")
+    assert service.monitoring_config()["enabled"] is False  # config.yaml default

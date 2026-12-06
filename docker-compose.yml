@@ -1,0 +1,54 @@
+# Local stack: Postgres + API (with the trip monitor running) + Streamlit.
+#
+#   cp .env.example .env    # add GROQ_API_KEY etc.
+#   docker compose up --build
+#
+# API: http://localhost:8000/docs    UI: http://localhost:8501
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: travelpilot
+      POSTGRES_USER: travelpilot
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-travelpilot}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U travelpilot -d travelpilot"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  api:
+    build: .
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DATABASE_URL: postgresql://travelpilot:${POSTGRES_PASSWORD:-travelpilot}@db:5432/travelpilot
+      MONITORING_ENABLED: "true"
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  ui:
+    build: .
+    command: ["streamlit", "run", "streamlit_app.py", "--server.address", "0.0.0.0", "--server.port", "8501"]
+    environment:
+      BACKEND_BASE_URL: http://api:8000
+    ports:
+      - "8501:8501"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8501/_stcore/health', timeout=4)"]
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
+    depends_on:
+      api:
+        condition: service_healthy
+
+volumes:
+  pgdata:
