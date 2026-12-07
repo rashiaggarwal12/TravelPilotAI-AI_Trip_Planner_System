@@ -1,6 +1,6 @@
 """Builds the synthetic training data for Phase 1's ML models.
 
-HONESTY NOTE (per trip_planner.md Phase 1): no licensed or scraped
+HONESTY NOTE: no licensed or scraped
 trip-cost dataset exists for this project. `trip_costs.csv` is generated
 from a documented formula over the manually curated destination catalog
 in destination_catalog.py:

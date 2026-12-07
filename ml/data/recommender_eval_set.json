@@ -1,5 +1,5 @@
 {
-  "_comment": "Manually labeled precision@k test set. `relevant_destinations` are hand-curated ground truth for each interest profile, based on the same domain knowledge used to build destination_catalog.py — not an external benchmark. Small and honestly subjective, per trip_planner.md Phase 1.",
+  "_comment": "Manually labeled precision@k test set. `relevant_destinations` are hand-curated ground truth for each interest profile, based on the same domain knowledge used to build destination_catalog.py — not an external benchmark. Small and honestly subjective.",
   "k": 5,
   "profiles": [
     {
