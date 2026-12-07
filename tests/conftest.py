@@ -120,11 +120,13 @@ def sample_travel_response() -> TravelResponse:
 
 
 @pytest.fixture
-async def app_with_lifespan():
+async def app_with_lifespan(monkeypatch):
     """Runs main.app's lifespan (opens the SQLite checkpointer, compiles
     the graph onto app.state.travel_agent) for tests that hit /query
     directly via ASGITransport, which doesn't trigger lifespan on its own.
+    The live exchange-rate lookup is switched off (no network in tests).
     """
+    monkeypatch.setattr(main_module, "fx_provider", lambda: None)
     async with main_module.app.router.lifespan_context(main_module.app):
         yield main_module.app
 

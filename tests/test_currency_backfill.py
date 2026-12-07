@@ -33,9 +33,29 @@ def test_fills_only_the_missing_rate_when_code_is_known():
     assert filled.currency.currency_name == "Indian Rupee" and filled.currency.usd_to_local_rate == 90
 
 
-def test_existing_complete_currency_is_untouched():
+def test_llm_rate_is_replaced_by_the_live_rate():
     plan = make_travel_response()
-    assert backfill_currency(plan, RecordedFxProvider({"INR": 1})) is plan
+    plan.currency.usd_to_local_rate = 82.5   # the LLM's stale guess
+    fixed = backfill_currency(plan, RecordedFxProvider({"INR": 88.4}))
+    assert fixed.currency.usd_to_local_rate == 88.4
+    assert fixed.currency.currency_name == "Indian Rupee"
+    assert "88.40 INR" in fixed.currency.conversion_example
+    assert plan.currency.usd_to_local_rate == 82.5  # input untouched
+
+
+def test_matching_rate_returns_the_plan_as_is():
+    plan = make_travel_response()
+    rate = plan.currency.usd_to_local_rate
+    assert backfill_currency(plan, RecordedFxProvider({"INR": rate})) is plan
+
+
+def test_rate_service_failure_keeps_the_llm_rate():
+    class Down:
+        def quote(self, code):
+            raise CurrencyServiceError("down")
+
+    plan = make_travel_response()
+    assert backfill_currency(plan, Down()) is plan
 
 
 def test_usd_destination_needs_no_rate_lookup():

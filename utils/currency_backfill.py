@@ -90,15 +90,15 @@ def currency_for_destination(destination: str) -> Optional[Tuple[str, str]]:
 
 
 def backfill_currency(plan: TravelResponse, fx) -> TravelResponse:
-    """Returns the plan with a complete currency block where one can be
-    derived. Never raises: a plan without currency is still a valid plan.
+    """Returns the plan with a complete currency block priced at today's
+    live rate where one can be derived. The LLM's own rate is a guess (often
+    stale), so a live quote always replaces it; the LLM's rate is kept only
+    when the rate service is down. Never raises: a plan without currency is
+    still a valid plan.
 
     `fx` is a monitoring.signals FxProvider (anything with quote(code)).
     """
     current = plan.currency
-    if current is not None and current.usd_to_local_rate:
-        return plan
-
     code, name = (current.currency_code.upper(), current.currency_name) if current else (None, None)
     if not code:
         found = currency_for_destination(plan.trip_summary.destination)
@@ -118,6 +118,11 @@ def backfill_currency(plan: TravelResponse, fx) -> TravelResponse:
         if quote is None:
             return plan
         rate = quote.usd_to_local_rate
+
+    if current is not None and current.usd_to_local_rate == rate and current.currency_code.upper() == code:
+        return plan
+    if current is not None and current.usd_to_local_rate:
+        logger.info("Replacing the plan's %s rate %.4g with the live rate %.4g.", code, current.usd_to_local_rate, rate)
 
     plan = plan.model_copy(deep=True)
     plan.currency = CurrencyInfo(

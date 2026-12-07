@@ -278,9 +278,10 @@ def eval_weather(plans: Dict[int, TravelResponse], labels: Dict[str, bool]) -> D
 CURRENCY_CASES = {-3.0: False, 3.0: False, 6.0: True, 12.0: True}  # cost change % -> should alert
 
 
-# Plans missing a currency block get one the way trip saving does it
-# (utils.currency_backfill). The baseline rate is arbitrary offline; only
-# the replayed percentage moves matter.
+# Plans are priced the way trip saving does it (utils.currency_backfill):
+# a missing currency block is filled in and the rate set to "today's". The
+# baseline rate is arbitrary offline; only the replayed percentage moves
+# matter.
 _BASELINE_FX = RecordedFxProvider({code: 100.0 for code, _ in COUNTRY_CURRENCIES.values()})
 
 
