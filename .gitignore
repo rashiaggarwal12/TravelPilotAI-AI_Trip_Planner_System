@@ -10,24 +10,33 @@ wheels/
 .venv/
 venv/
 env/
+
+# Secrets (copy .env.example to .env)
 .env
-my_graph.png
 
 # Test / logging artifacts
 .pytest_cache/
 logs/
 
-# Runtime state (checkpointer DB, rebuilt from ml/rag pipelines or ephemeral)
+# Runtime state, created on first run: LangGraph conversation memory,
+# monitored trips/alerts/proposals, and traces of /query runs
 checkpoints.sqlite*
 test_checkpoints.sqlite*
+monitoring/ops.sqlite*
+observability/traces.sqlite*
 
-# Chroma vector index — large (~35MB) and fully regenerable from the
-# committed corpus: uv run python -m rag.ingest && uv run python -m rag.build_index
+# Chroma vector index: ~35MB and fully regenerable from the committed
+# corpus: uv run python -m rag.ingest && uv run python -m rag.build_index
 rag/chroma_db/
 
+# Generated graph image (GET /graph recreates it)
+my_graph.png
 
-# Travel-ops state (trips, alerts, proposals)
-monitoring/ops.sqlite*
+# Local notes, not part of the project
+trip_planner.md
 
-# Traces of /query runs
-observability/traces.sqlite*
+# Editor / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

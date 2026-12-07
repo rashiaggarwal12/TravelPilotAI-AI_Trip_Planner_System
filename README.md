@@ -120,6 +120,31 @@ docker compose up --build
 A full plan takes about 1–2 minutes on Groq's free tier, which also caps you
 at a handful of plans per day.
 
+### Configuration
+
+Set these in `.env` (see [.env.example](.env.example)):
+
+| Variable | Needed for |
+|---|---|
+| `GROQ_API_KEY` | all LLM calls (required) |
+| `TAVILY_API_KEY` | web search when the RAG corpus doesn't cover a place |
+| `OPENWEATHERMAP_API_KEY` | the weather in generated plans |
+| `EXCHANGE_RATE_API_KEY` | the planner's currency tool (the monitor uses a keyless API) |
+| `DATABASE_URL` | optional: Postgres for runtime state (SQLite files otherwise) |
+| `MONITORING_ENABLED` | optional: run the monitor on a schedule inside the API |
+| `OPS_WEBHOOK_URL` | optional: also POST alerts and proposals to a webhook (e.g. Slack) |
+| `BACKEND_BASE_URL` | the UI's API address (default `http://localhost:8000`) |
+| `LANGSMITH_TRACING`, `LANGSMITH_API_KEY` | optional: also send traces to LangSmith |
+
+**Local files created on first run (all git-ignored):**
+- `checkpoints.sqlite`: conversation memory
+- `monitoring/ops.sqlite`: monitored trips, alerts and proposals
+- `observability/traces.sqlite`: request traces
+- `rag/chroma_db/`: the vector index
+- `logs/`: application logs
+
+Delete them to start fresh.
+
 ## Tests and evals
 
 ```bash

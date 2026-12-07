@@ -4,10 +4,12 @@
 .pytest_cache
 **/__pycache__
 logs
-research
+trip_planner.md
 my_graph.png
 checkpoints.sqlite*
 test_checkpoints.sqlite*
 monitoring/ops.sqlite*
 rag/chroma_db
 observability/traces.sqlite*
+.vscode
+.idea
