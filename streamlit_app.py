@@ -98,27 +98,21 @@ with st.sidebar:
     st.markdown("### 🚀 Features")
 
     st.markdown("""
-✅ AI Trip Planning
+✅ Multi-agent trip planning
 
-✅ Day-wise Itinerary
+✅ Self-verifying plans (code checks + AI repair)
 
-✅ Live Weather
+✅ ML cost prediction
 
-✅ ML Cost Prediction
+✅ Trip monitoring: live weather & exchange rates
 
-✅ Self-verifying Plans
+✅ Re-plan proposals you approve or reject
 
-✅ Trip Monitoring & Re-planning
+✅ Day-wise itinerary with timings
 
-✅ Currency Conversion
+✅ Live currency conversion
 
-✅ Restaurants
-
-✅ Attractions
-
-✅ Transportation
-
-✅ JSON Export
+✅ JSON export
 """)
 
     st.markdown("---")
@@ -126,17 +120,19 @@ with st.sidebar:
     st.markdown("### 🛠 Tech Stack")
 
     st.info("""
-• LangGraph
+• LangGraph multi-agent workflow
 
-• LangChain
+• Groq (open-weight LLMs)
 
-• Groq
+• Tavily + Chroma RAG
 
-• Tavily
+• scikit-learn cost model
 
-• OpenWeather
+• OpenWeather, Open-Meteo & exchange-rate APIs
 
-• FastAPI
+• FastAPI · Postgres / SQLite
+
+• Docker · GitHub Actions
 
 • Streamlit
 """)
@@ -152,17 +148,21 @@ st.title("🌍 TravelPilot AI")
 st.caption("Your Intelligent Agentic Travel Planning Assistant")
 
 st.markdown("""
-Plan complete trips using AI in just a few seconds.
+Describe your trip and AI agents plan it, check the plan against hard rules
+(budget, timings, travel time), and fix what fails before you see it.
+A full plan takes about 1–2 minutes.
 
-This application automatically generates:
+Tick **Monitor this trip** and the plan is watched until you travel: if rain
+or an exchange-rate swing threatens it, you get an alert with a proposed fix
+to approve or reject.
 
-- 📅 Day-wise Travel Itinerary
-- 🌦 Live Weather Forecast
-- 💰 Budget Estimation
-- 🍽 Best Restaurants
-- 📍 Tourist Attractions
-- 🚕 Transportation Details
-- 💱 Currency Conversion
+Each plan includes:
+
+- 📅 Day-wise itinerary with timings
+- 🌦 Weather and what to wear
+- 💰 Budget, checked against an ML cost model
+- 🍽 Restaurants, 📍 attractions and 🚕 transport
+- 💱 Currency at today's rate
 """)
 
 st.divider()
